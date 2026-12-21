@@ -10,13 +10,15 @@ export interface ProviderTarget {
   model: LanguageModel;
 }
 
-export const PRIMARY_GEMINI_MODEL = "gemini-2.5-flash";
+export const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const LEGACY_GEMINI_MODEL = "gemini-2.5-flash";
 export const FALLBACK_GROQ_MODEL = "llama-3.3-70b-versatile";
 export const FIRST_CHUNK_TIMEOUT_MS = 15_000;
 
-// USD per 1M tokens (standard API pricing estimates)
+// USD per 1M tokens (standard paid-tier API pricing; Free Tier is $0)
 export const MODEL_PRICING_PER_1M_USD: Record<string, { input: number; output: number }> = {
   [PRIMARY_GEMINI_MODEL]: { input: 0.3, output: 2.5 },
+  [LEGACY_GEMINI_MODEL]: { input: 0.3, output: 2.5 },
   [FALLBACK_GROQ_MODEL]: { input: 0.59, output: 0.79 },
 };
 
@@ -44,6 +46,137 @@ export function calculateCostUsd(
   return Number(cost.toFixed(6));
 }
 
+function stableArgsKey(name: string, args: unknown): string {
+  try {
+    return `${name}::${JSON.stringify(args ?? {})}`;
+  } catch {
+    return name;
+  }
+}
+
+/**
+ * Bridges @ai-sdk/google@1.2.18 with Gemini 3.x thought_signature round-tripping
+ * across multi-step tool calls WITHOUT changing pinned package versions.
+ * Captures each real thoughtSignature emitted alongside a functionCall part and
+ * echoes it back verbatim on the next step (per-run isolated Map).
+ */
+function createThoughtSignatureFetch(): typeof fetch {
+  const sigByCall = new Map<string, string>();
+  const lastSigByName = new Map<string, string>();
+
+  const recordFromPayload = (payload: unknown) => {
+    if (!payload || typeof payload !== "object") return;
+    const candidates = (payload as { candidates?: unknown[] }).candidates;
+    if (!Array.isArray(candidates)) return;
+    for (const cand of candidates) {
+      const parts = (cand as { content?: { parts?: unknown[] } })?.content?.parts;
+      if (!Array.isArray(parts)) continue;
+      for (const rawPart of parts) {
+        if (!rawPart || typeof rawPart !== "object") continue;
+        const part = rawPart as {
+          functionCall?: { name?: string; args?: unknown };
+          thoughtSignature?: string;
+          thought_signature?: string;
+        };
+        const sig = part.thoughtSignature ?? part.thought_signature;
+        if (part.functionCall?.name && typeof sig === "string" && sig.length > 0) {
+          sigByCall.set(stableArgsKey(part.functionCall.name, part.functionCall.args), sig);
+          lastSigByName.set(part.functionCall.name, sig);
+        }
+      }
+    }
+  };
+
+  return async (input, init) => {
+    let nextInit = init;
+    if (init?.body && typeof init.body === "string") {
+      try {
+        const bodyObj = JSON.parse(init.body) as {
+          contents?: Array<{ parts?: Array<Record<string, unknown>> }>;
+        };
+        let modified = false;
+        if (Array.isArray(bodyObj.contents)) {
+          for (const content of bodyObj.contents) {
+            if (!Array.isArray(content.parts)) continue;
+            for (const part of content.parts) {
+              const fc = part.functionCall as { name?: string; args?: unknown } | undefined;
+              if (!fc || !fc.name) continue;
+              if (part.thoughtSignature || part.thought_signature) continue;
+              const realSig =
+                sigByCall.get(stableArgsKey(fc.name, fc.args)) ??
+                lastSigByName.get(fc.name);
+              part.thoughtSignature = realSig ?? "skip_thought_signature_validator";
+              modified = true;
+            }
+          }
+        }
+        if (modified) {
+          nextInit = { ...init, body: JSON.stringify(bodyObj) };
+        }
+      } catch {
+        // Leave body untouched if not JSON
+      }
+    }
+
+    const res = await fetch(input, nextInit);
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!res.ok || !res.body) {
+      return res;
+    }
+
+    if (contentType.includes("text/event-stream")) {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const tapTransform = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          buffer += decoder.decode(chunk, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.startsWith("data:")) continue;
+            const raw = line.slice(5).trim();
+            if (!raw || raw === "[DONE]") continue;
+            try {
+              recordFromPayload(JSON.parse(raw));
+            } catch {
+              // Ignore partial/non-JSON frame
+            }
+          }
+          controller.enqueue(chunk);
+        },
+        flush() {
+          if (buffer.startsWith("data:")) {
+            const raw = buffer.slice(5).trim();
+            if (raw && raw !== "[DONE]") {
+              try {
+                recordFromPayload(JSON.parse(raw));
+              } catch {
+                // Ignore trailing partial frame
+              }
+            }
+          }
+        },
+      });
+      return new Response(res.body.pipeThrough(tapTransform), {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      });
+    }
+
+    if (contentType.includes("application/json")) {
+      const text = await res.clone().text();
+      try {
+        recordFromPayload(JSON.parse(text));
+      } catch {
+        // Ignore parse error
+      }
+    }
+
+    return res;
+  };
+}
+
 export function resolveProviderPlan(): ProviderTarget[] {
   const geminiKey =
     process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || "";
@@ -54,11 +187,15 @@ export function resolveProviderPlan(): ProviderTarget[] {
 
   const addGemini = () => {
     if (!geminiKey) return;
-    const google = createGoogleGenerativeAI({ apiKey: geminiKey });
+    const google = createGoogleGenerativeAI({
+      apiKey: geminiKey,
+      fetch: createThoughtSignatureFetch(),
+    });
+    const modelId = process.env.GEMINI_MODEL?.trim() || PRIMARY_GEMINI_MODEL;
     targets.push({
       provider: "gemini",
-      modelId: PRIMARY_GEMINI_MODEL,
-      model: google(PRIMARY_GEMINI_MODEL),
+      modelId,
+      model: google(modelId),
     });
   };
 

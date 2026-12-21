@@ -11,7 +11,7 @@ import {
   type TextStreamPart,
   type ToolSet,
 } from "ai";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, withDbReadRetry } from "@/db";
 import { chatMessages, orderConfirmations } from "@/db/schema";
@@ -28,7 +28,6 @@ import {
   GetMenuInputShape,
   PlaceOrderInputShape,
   PreviewOrderInputShape,
-  SearchRestaurantsInputShape,
   TrackOrderInputShape,
   ViewCartInputShape,
 } from "@/lib/mcp/schemas";
@@ -265,16 +264,37 @@ export async function runGenieAgent(
     );
   }
 
-  // Load G2 preference memory and build system prompt.
-  const memory = await getUserPreferenceMemory(authUser.id);
-  const contextSummary = buildAgentContextSummary(authUser, memory);
-  const systemPrompt = buildSystemPrompt({
-    contextSummary,
-    languageMode,
-    city: authUser.city,
-  });
+  // Load G2 preference memory + active confirmation state (so multi-turn confirm never guesses IDs).
+  const [memory, activeConfRows] = await Promise.all([
+    getUserPreferenceMemory(authUser.id),
+    withDbReadRetry(() =>
+      getDb()
+        .select({
+          id: orderConfirmations.id,
+          restaurantId: orderConfirmations.restaurantId,
+          grandTotalPaise: orderConfirmations.grandTotalPaise,
+          requiresExtraReconfirmation:
+            orderConfirmations.requiresExtraReconfirmation,
+          createdAt: orderConfirmations.createdAt,
+          expiresAt: orderConfirmations.expiresAt,
+        })
+        .from(orderConfirmations)
+        .where(
+          and(
+            eq(orderConfirmations.userId, authUser.id),
+            eq(orderConfirmations.used, false),
+            isNull(orderConfirmations.invalidatedAt),
+            gt(orderConfirmations.expiresAt, new Date())
+          )
+        )
+        .orderBy(desc(orderConfirmations.createdAt))
+        .limit(1)
+    ),
+  ]);
 
-  // Load all user messages in this session for provenance checks.
+  let contextSummary = buildAgentContextSummary(authUser, memory);
+
+  // Load all user messages in this session for provenance checks & active confirmation turn count.
   const sessionUserRows = await withDbReadRetry(() =>
     getDb()
       .select({
@@ -287,6 +307,36 @@ export async function runGenieAgent(
       )
       .orderBy(asc(chatMessages.createdAt))
   );
+
+  const activeConf = activeConfRows[0] ?? null;
+  if (activeConf) {
+    const affirmativeSinceConf = sessionUserRows.filter(
+      (r) =>
+        r.createdAt.getTime() > activeConf.createdAt.getTime() &&
+        isExplicitConfirmation(r.content)
+    ).length;
+    contextSummary += [
+      "",
+      "",
+      "ACTIVE ORDER PREVIEW (from server DB — do NOT call preview_order again unless cart changed):",
+      `- confirmation_id: ${activeConf.id}`,
+      `- restaurant_id: ${activeConf.restaurantId}`,
+      `- grand_total_inr: ${(activeConf.grandTotalPaise / 100).toFixed(2)}`,
+      `- requires_extra_reconfirmation: ${activeConf.requiresExtraReconfirmation}`,
+      `- affirmative_user_turns_after_preview: ${affirmativeSinceConf}`,
+      activeConf.requiresExtraReconfirmation && affirmativeSinceConf >= 2
+        ? "- High-value gate status: 2nd explicit confirmation received; you may call place_order with confirm_high_value: true."
+        : activeConf.requiresExtraReconfirmation
+          ? `- High-value gate status: ${affirmativeSinceConf}/2 explicit confirmations received; do NOT call place_order yet — ask user for explicit confirmation #${affirmativeSinceConf + 1}.`
+          : "- Standard order: if the latest user message is an explicit affirmative confirmation, call place_order with this confirmation_id.",
+    ].join("\n");
+  }
+
+  const systemPrompt = buildSystemPrompt({
+    contextSummary,
+    languageMode,
+    city: authUser.city,
+  });
 
   const userHistoryTexts = sessionUserRows.map((r) => r.content);
   if (
@@ -449,11 +499,33 @@ export async function runGenieAgent(
     await mcpServer.connect(serverTransport);
     await mcpClient.connect(clientTransport);
 
+    const agentSearchShape = {
+      query: z.string().max(120).optional(),
+      cuisine: z.string().max(60).optional(),
+      veg_only: z.boolean().optional(),
+      jain_only: z.boolean().optional(),
+      open_only: z.boolean().optional().default(true),
+      min_rating: z.coerce.number().min(0).max(5).optional(),
+      max_eta_minutes: z.coerce.number().int().min(1).max(180).optional(),
+      max_price: z.coerce.number().positive().optional(),
+      max_price_for_one: z.coerce.number().positive().optional(),
+      price_band: z.coerce.number().int().min(1).max(4).optional(),
+      min_spice_level: z.coerce.number().int().min(0).max(5).optional(),
+      max_spice_level: z.coerce.number().int().min(0).max(5).optional(),
+      sort_by: z.enum(["rating", "eta", "price"]).optional().default("rating"),
+      limit: z.coerce.number().int().min(1).max(25).optional().default(10),
+    };
+
+    const agentAddToCartShape = {
+      ...AddToCartInputShape,
+      quantity: z.coerce.number().int().min(1).max(20),
+    };
+
     const agentTools: ToolSet = {
       search_restaurants: tool({
         description:
           "Search restaurants and matching safe dishes strictly in the user's city. Supports semantic modifiers (veg, jain, spicy, mild, dessert), cuisine, rating, ETA, price, and spice filters.",
-        parameters: z.object(SearchRestaurantsInputShape),
+        parameters: z.object(agentSearchShape),
         execute: async (args) => {
           const { llmPayload } = await callMcp("search_restaurants", args);
           return llmPayload;
@@ -471,7 +543,7 @@ export async function runGenieAgent(
       add_to_cart: tool({
         description:
           "Add, increment, set, or replace a dish in the user's single-restaurant cart. Use mode: 'set' for quantity updates and replace_dish_id for dish swaps.",
-        parameters: z.object(AddToCartInputShape),
+        parameters: z.object(agentAddToCartShape),
         execute: async (args) => {
           const { llmPayload } = await callMcp("add_to_cart", args);
           return llmPayload;
