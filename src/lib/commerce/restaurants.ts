@@ -102,14 +102,16 @@ function parseSemanticQuery(rawQuery: string): ParsedQuery {
   let inferredMaxPrice: number | undefined;
   let inferredMaxEtaMinutes: number | undefined;
 
-  const priceMatch = working.match(/\b(?:under|below)\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\b/i);
+  const priceMatch = working.match(
+    /\b(?:under|below)\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\b|\b(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|rupees?|inr)?\s*ke\s+(?:andar|neeche|under|below)\b/i
+  );
   if (priceMatch) {
-    const val = Number(priceMatch[1]);
+    const val = Number(priceMatch[1] ?? priceMatch[2]);
     if (Number.isFinite(val) && val > 0) {
       inferredMaxPrice = val;
     }
     working = working.replace(
-      /\b(?:under|below)\s*(?:rs\.?|inr|₹)?\s*\d+(?:\.\d+)?\b/gi,
+      /\b(?:under|below)\s*(?:rs\.?|inr|₹)?\s*\d+(?:\.\d+)?\b|\b(?:rs\.?|inr|₹)?\s*\d+(?:\.\d+)?\s*(?:rs\.?|rupees?|inr)?\s*ke\s+(?:andar|neeche|under|below)\b/gi,
       " "
     );
   }
@@ -123,9 +125,10 @@ function parseSemanticQuery(rawQuery: string): ParsedQuery {
     working = working.replace(/\b(?:in\s+)?\d+\s*(?:mins?|minutes?)\b/gi, " ");
   }
 
-  if (/\b(jain|bina\s+pyaaz\s+lehsun)\b/i.test(working)) {
+  const jainRe = /\b(jain|bina\s+(?:pyaaz|pyaz)(?:\s+(?:aur\s+|and\s+)?(?:lehsun|lahsun))?)\b/gi;
+  if (jainRe.test(working)) {
     jainOnly = true;
-    working = working.replace(/\b(jain|bina\s+pyaaz\s+lehsun)\b/gi, " ");
+    working = working.replace(jainRe, " ");
   }
 
   // Match veg/vegetarian/shakahari when NOT preceded by "non" / "non-" / "non ".

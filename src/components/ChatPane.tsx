@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChat } from "ai/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { OrderTrackerCard } from "./OrderTrackerCard";
+import { SuggestionChips } from "./SuggestionChips";
 import { ToolCallTrace } from "./ToolCallTrace";
 import type {
   InitialChatMessage,
@@ -85,6 +86,7 @@ export function ChatPane({
   const [pendingTraces, setPendingTraces] = useState<ToolTraceEntry[]>([]);
   const pendingTracesRef = useRef<ToolTraceEntry[]>([]);
   const pendingOrderIdRef = useRef<string | null>(null);
+  const lastFinishedAssistantIdRef = useRef<string | null>(null);
   const processedDataCountRef = useRef(0);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -110,7 +112,12 @@ export function ChatPane({
       session_id: sessionId,
       language_mode: languageMode,
     },
+    onResponse: () => {
+      lastFinishedAssistantIdRef.current = null;
+      pendingOrderIdRef.current = null;
+    },
     onFinish: (finishedMsg) => {
+      lastFinishedAssistantIdRef.current = finishedMsg.id;
       if (pendingTracesRef.current.length > 0) {
         const snapshot = [...pendingTracesRef.current];
         setTracesByMessageId((prev) => ({ ...prev, [finishedMsg.id]: snapshot }));
@@ -123,6 +130,12 @@ export function ChatPane({
         pendingOrderIdRef.current = null;
       }
       onCartSync();
+    },
+    onError: () => {
+      pendingTracesRef.current = [];
+      setPendingTraces([]);
+      pendingOrderIdRef.current = null;
+      lastFinishedAssistantIdRef.current = null;
     },
   });
 
@@ -151,8 +164,15 @@ export function ChatPane({
         if (item.session_id) setSessionId(item.session_id);
         if (item.did_mutate_cart) shouldSyncCart = true;
         if (item.placed_order_id) {
-          pendingOrderIdRef.current = item.placed_order_id;
-          onOrderMutation(item.placed_order_id);
+          const orderId = item.placed_order_id;
+          const finishedId = lastFinishedAssistantIdRef.current;
+          if (finishedId) {
+            setLiveOrderIdsByMessageId((prev) => ({ ...prev, [finishedId]: orderId }));
+            pendingOrderIdRef.current = null;
+          } else {
+            pendingOrderIdRef.current = orderId;
+          }
+          onOrderMutation(orderId);
         }
         if (item.cancelled_order_id) {
           onOrderMutation(item.cancelled_order_id);
@@ -169,22 +189,18 @@ export function ChatPane({
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, pendingTraces.length, isLoading]);
 
-  const starterChips = useMemo(() => {
-    const chips: string[] = [];
-    if (memory.usual) {
-      chips.push(
-        `Order my usual: ${memory.usual.dish_name} from ${memory.usual.restaurant_name}`
-      );
+  const handleLanguageModeChange = (nextMode: LanguageMode) => {
+    setLanguageMode(nextMode);
+    if (sessionId) {
+      void fetch("/api/chat", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, language_mode: nextMode }),
+      }).catch(() => {
+        // Ignore transient persistence error; next POST /api/chat also sends language_mode.
+      });
     }
-    chips.push(`Find spicy ${user.diet === "nonveg" ? "biryani" : "veg dinner"} under ₹350`);
-    chips.push("Show me my cart");
-    chips.push(
-      languageMode === "hinglish"
-        ? "Kuch kam teekha aur quick order suggest karo"
-        : "Something mild for two under ₹700"
-    );
-    return chips;
-  }, [memory.usual, user.diet, languageMode]);
+  };
 
   const handleNewChat = () => {
     setSessionId(null);
@@ -193,6 +209,7 @@ export function ChatPane({
     setLiveOrderIdsByMessageId({});
     pendingTracesRef.current = [];
     pendingOrderIdRef.current = null;
+    lastFinishedAssistantIdRef.current = null;
     setPendingTraces([]);
     processedDataCountRef.current = 0;
     setData?.([]);
@@ -218,9 +235,6 @@ export function ChatPane({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-semibold text-stone-900">Twiggy Genie</h1>
-              <span className="rounded-full bg-orange-50 border border-orange-200 px-2 py-0.5 text-[10px] font-semibold text-orange-700">
-                {mealSlotLabel}
-              </span>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-stone-500 flex-wrap">
               <span>{user.city}</span>
@@ -244,34 +258,13 @@ export function ChatPane({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Hinglish Mode Toggle */}
-          <div
-            className="inline-flex rounded-xl bg-stone-100 p-0.5 text-[11px] font-medium"
-            role="group"
-            aria-label="Language mode"
-          >
-            {(
-              [
-                { id: "auto", label: "Auto" },
-                { id: "en", label: "English" },
-                { id: "hinglish", label: "Hinglish" },
-              ] as Array<{ id: LanguageMode; label: string }>
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setLanguageMode(opt.id)}
-                className={`rounded-lg px-2.5 py-1 transition-colors ${
-                  languageMode === opt.id
-                    ? "bg-white text-stone-900 shadow-xs"
-                    : "text-stone-500 hover:text-stone-800"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SuggestionChips
+            mode="controls"
+            languageMode={languageMode}
+            onLanguageModeChange={handleLanguageModeChange}
+            fallbackMealSlotLabel={mealSlotLabel}
+          />
 
           <button
             type="button"
@@ -349,18 +342,13 @@ export function ChatPane({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {starterChips.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => void append({ role: "user", content: chip })}
-                  className="rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-3 text-left text-xs text-stone-700 hover:border-orange-300 hover:bg-orange-50/40 transition-colors"
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
+            <SuggestionChips
+              mode="chips"
+              languageMode={languageMode}
+              onLanguageModeChange={handleLanguageModeChange}
+              fallbackMealSlotLabel={mealSlotLabel}
+              onSelectPrompt={(prompt) => void append({ role: "user", content: prompt })}
+            />
           </div>
         ) : (
           messages.map((msg, idx) => {

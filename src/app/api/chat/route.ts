@@ -39,6 +39,72 @@ function extractLatestUserMessage(data: z.infer<typeof ChatRequestSchema>): stri
   throw new DomainError("INVALID_ARGUMENT", "A non-empty user message is required.");
 }
 
+const UpdateSessionSchema = z.object({
+  session_id: z.string().uuid(),
+  language_mode: z.enum(["auto", "en", "hinglish"]),
+});
+
+export async function PATCH(req: Request) {
+  let user;
+  try {
+    user = await requireAuthUser(req);
+  } catch (err) {
+    return errorResponse(err, { "Cache-Control": "no-store" });
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return errorResponse(
+      new DomainError("INVALID_ARGUMENT", "Request body must be valid JSON."),
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  const parsed = UpdateSessionSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return errorResponse(
+      new DomainError(
+        "INVALID_ARGUMENT",
+        parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")
+      ),
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  try {
+    const db = getDb();
+    const updated = await db
+      .update(chatSessions)
+      .set({ languageMode: parsed.data.language_mode, updatedAt: new Date() })
+      .where(
+        and(eq(chatSessions.id, parsed.data.session_id), eq(chatSessions.userId, user.id))
+      )
+      .returning({
+        id: chatSessions.id,
+        languageMode: chatSessions.languageMode,
+      });
+
+    if (updated.length === 0) {
+      throw new DomainError("NOT_FOUND", "Chat session was not found.");
+    }
+
+    return Response.json(
+      {
+        ok: true,
+        data: {
+          session_id: updated[0].id,
+          language_mode: updated[0].languageMode,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    return errorResponse(err, { "Cache-Control": "no-store" });
+  }
+}
+
 export async function POST(req: Request) {
   let user;
   try {
