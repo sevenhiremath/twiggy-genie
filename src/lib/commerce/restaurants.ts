@@ -574,6 +574,13 @@ export async function searchRestaurants(
     const bHasSafe = b.out.safe_dish_count_for_user > 0 ? 1 : 0;
     if (bHasSafe !== aHasSafe) return bHasSafe - aHasSafe;
 
+    // 1b. When dish-level filters are active, rank restaurants with matching dishes above those with 0.
+    if (hasDishLevelFilter) {
+      const aHasMatching = a.out.matching_dishes.length > 0 ? 1 : 0;
+      const bHasMatching = b.out.matching_dishes.length > 0 ? 1 : 0;
+      if (bHasMatching !== aHasMatching) return bHasMatching - aHasMatching;
+    }
+
     // 2. When text query is present, prefer higher matchedTokenCount and dish/cuisine matches above name-only.
     if (parsedQuery.tokens.length > 0) {
       if (!useExact && b.matchedTokenCount !== a.matchedTokenCount) {

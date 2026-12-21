@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { getDb, withDbReadRetry, withUserCartTx, type DbClient } from "@/db";
 import { cartItems, carts, dishes, orderConfirmations, restaurants } from "@/db/schema";
 import type { AuthUser } from "@/lib/auth/session";
@@ -82,7 +82,8 @@ export async function loadCartState(
       and(
         eq(orderConfirmations.userId, authUser.id),
         eq(orderConfirmations.used, false),
-        isNull(orderConfirmations.invalidatedAt)
+        isNull(orderConfirmations.invalidatedAt),
+        gt(orderConfirmations.expiresAt, new Date())
       )
     )
     .limit(1);
