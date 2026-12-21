@@ -1,0 +1,206 @@
+import { createDataStreamResponse, type CoreMessage } from "ai";
+import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDb, withDbReadRetry } from "@/db";
+import { chatMessages, chatSessions } from "@/db/schema";
+import { runGenieAgent } from "@/lib/agent/runner";
+import type { LanguageMode } from "@/lib/agent/system-prompt";
+import { requireAuthUser } from "@/lib/auth/session";
+import { DomainError, errorResponse } from "@/lib/errors";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const IncomingMessageSchema = z.object({
+  role: z.enum(["user", "assistant", "system"]).optional(),
+  content: z.string().max(4000),
+});
+
+const ChatRequestSchema = z.object({
+  session_id: z.string().uuid().optional().nullable(),
+  language_mode: z.enum(["auto", "en", "hinglish"]).optional(),
+  message: z.string().trim().min(1).max(2000).optional(),
+  messages: z.array(IncomingMessageSchema).max(40).optional(),
+});
+
+function extractLatestUserMessage(data: z.infer<typeof ChatRequestSchema>): string {
+  if (data.message && data.message.trim().length > 0) {
+    return data.message.trim();
+  }
+  if (data.messages && data.messages.length > 0) {
+    for (let i = data.messages.length - 1; i >= 0; i -= 1) {
+      const m = data.messages[i];
+      if ((!m.role || m.role === "user") && m.content.trim().length > 0) {
+        return m.content.trim();
+      }
+    }
+  }
+  throw new DomainError("INVALID_ARGUMENT", "A non-empty user message is required.");
+}
+
+export async function POST(req: Request) {
+  let user;
+  try {
+    user = await requireAuthUser(req);
+  } catch (err) {
+    return errorResponse(err, { "Cache-Control": "no-store" });
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return errorResponse(
+      new DomainError("INVALID_ARGUMENT", "Request body must be valid JSON."),
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  const parsed = ChatRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return errorResponse(
+      new DomainError(
+        "INVALID_ARGUMENT",
+        parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")
+      ),
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  let latestUserMessage: string;
+  try {
+    latestUserMessage = extractLatestUserMessage(parsed.data);
+  } catch (err) {
+    return errorResponse(err, { "Cache-Control": "no-store" });
+  }
+
+  try {
+    const db = getDb();
+    let sessionId = parsed.data.session_id ?? null;
+    let languageMode: LanguageMode = parsed.data.language_mode ?? "auto";
+
+    if (sessionId) {
+      const existing = await withDbReadRetry(() =>
+        db
+          .select()
+          .from(chatSessions)
+          .where(and(eq(chatSessions.id, sessionId!), eq(chatSessions.userId, user.id)))
+          .limit(1)
+      );
+      if (existing.length === 0) {
+        throw new DomainError("NOT_FOUND", "Chat session was not found.");
+      }
+      if (parsed.data.language_mode) {
+        languageMode = parsed.data.language_mode;
+        await db
+          .update(chatSessions)
+          .set({ languageMode, updatedAt: new Date() })
+          .where(eq(chatSessions.id, sessionId));
+      } else if (
+        existing[0].languageMode === "en" ||
+        existing[0].languageMode === "hinglish" ||
+        existing[0].languageMode === "auto"
+      ) {
+        languageMode = existing[0].languageMode;
+      }
+    } else {
+      const title =
+        latestUserMessage.length > 48
+          ? `${latestUserMessage.slice(0, 45)}...`
+          : latestUserMessage;
+      const [created] = await db
+        .insert(chatSessions)
+        .values({
+          userId: user.id,
+          title,
+          languageMode,
+        })
+        .returning({ id: chatSessions.id });
+      sessionId = created.id;
+    }
+
+    const activeSessionId = sessionId;
+    const currentTurnStartedAt = new Date();
+
+    // Persist current user message BEFORE running the agent so provenance & 2-turn checks see it in DB.
+    await db.insert(chatMessages).values({
+      sessionId: activeSessionId,
+      role: "user",
+      content: latestUserMessage,
+      toolCalls: null,
+      createdAt: currentTurnStartedAt,
+    });
+
+    const persistedMessages = await withDbReadRetry(() =>
+      db
+        .select({
+          role: chatMessages.role,
+          content: chatMessages.content,
+        })
+        .from(chatMessages)
+        .where(eq(chatMessages.sessionId, activeSessionId))
+        .orderBy(asc(chatMessages.createdAt))
+    );
+
+    const historyMessages: CoreMessage[] = persistedMessages
+      .slice(-24)
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({
+        role: m.role as "user" | "assistant",
+        content: m.content,
+      }));
+
+    return createDataStreamResponse({
+      headers: {
+        "Cache-Control": "no-store",
+        "X-Chat-Session-Id": activeSessionId,
+      },
+      execute: async (dataStream) => {
+        dataStream.writeData({
+          type: "session",
+          session_id: activeSessionId,
+          language_mode: languageMode,
+        });
+
+        const agentResult = await runGenieAgent({
+          authUser: user,
+          sessionId: activeSessionId,
+          historyMessages,
+          latestUserMessage,
+          languageMode,
+          currentTurnStartedAt,
+          dataStream,
+        });
+
+        await db.insert(chatMessages).values({
+          sessionId: activeSessionId,
+          role: "assistant",
+          content: agentResult.assistantText,
+          toolCalls: agentResult.toolTraces.map((t) => ({ ...t })),
+          createdAt: new Date(),
+        });
+
+        await db
+          .update(chatSessions)
+          .set({ updatedAt: new Date() })
+          .where(eq(chatSessions.id, activeSessionId));
+
+        dataStream.writeData({
+          type: "meta",
+          session_id: activeSessionId,
+          placed_order_id: agentResult.placedOrderId,
+          cancelled_order_id: agentResult.cancelledOrderId,
+          did_mutate_cart: agentResult.didMutateCart,
+          usage: JSON.parse(JSON.stringify(agentResult.usage)),
+        });
+      },
+      onError: (err) => {
+        console.error("[/api/chat stream error]", err);
+        return err instanceof Error ? err.message : "Failed to generate Genie response.";
+      },
+    });
+  } catch (err) {
+    return errorResponse(err, { "Cache-Control": "no-store" });
+  }
+}
