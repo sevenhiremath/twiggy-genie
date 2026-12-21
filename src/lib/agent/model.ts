@@ -1,6 +1,6 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
-import { APICallError, type LanguageModel } from "ai";
+import { APICallError, RetryError, type LanguageModel } from "ai";
 
 export type LlmProvider = "gemini" | "groq";
 
@@ -157,10 +157,13 @@ function createThoughtSignatureFetch(): typeof fetch {
           }
         },
       });
+      const cleanHeaders = new Headers(res.headers);
+      cleanHeaders.delete("content-length");
+      cleanHeaders.delete("content-encoding");
       return new Response(res.body.pipeThrough(tapTransform), {
         status: res.status,
         statusText: res.statusText,
-        headers: res.headers,
+        headers: cleanHeaders,
       });
     }
 
@@ -220,8 +223,24 @@ export function resolveProviderPlan(): ProviderTarget[] {
   return targets;
 }
 
-export function isFailoverEligibleError(err: unknown): boolean {
+export function isFailoverEligibleError(
+  err: unknown,
+  seen: WeakSet<object> = new WeakSet()
+): boolean {
   if (!err) return false;
+  if (typeof err === "object") {
+    if (seen.has(err)) return false;
+    seen.add(err);
+  }
+  // Unwrap Vercel AI SDK RetryError (e.g. Gemini 503/high-demand retries exhausted).
+  if (RetryError.isInstance(err)) {
+    if (err.lastError && isFailoverEligibleError(err.lastError, seen)) {
+      return true;
+    }
+    if (Array.isArray(err.errors) && err.errors.some((e) => isFailoverEligibleError(e, seen))) {
+      return true;
+    }
+  }
   if (APICallError.isInstance(err)) {
     const status = err.statusCode;
     if (
@@ -240,6 +259,9 @@ export function isFailoverEligibleError(err: unknown): boolean {
     if (err.name === "AbortError" || err.name === "TimeoutError") {
       return true;
     }
+    if ("cause" in err && err.cause && isFailoverEligibleError(err.cause, seen)) {
+      return true;
+    }
     const msg = err.message.toLowerCase();
     if (
       msg.includes("429") ||
@@ -253,6 +275,9 @@ export function isFailoverEligibleError(err: unknown): boolean {
       msg.includes("504") ||
       msg.includes("overloaded") ||
       msg.includes("unavailable") ||
+      msg.includes("high demand") ||
+      msg.includes("temporarily") ||
+      msg.includes("try again later") ||
       msg.includes("econnreset") ||
       msg.includes("fetch failed")
     ) {

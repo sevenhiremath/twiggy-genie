@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { APICallError } from "ai";
+import { APICallError, RetryError } from "ai";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { POST as chatPost, PATCH as chatPatch } from "@/app/api/chat/route";
@@ -14,6 +14,7 @@ import {
   getIstMealSlot,
 } from "@/lib/agent/context";
 import { isFailoverEligibleError } from "@/lib/agent/model";
+import { buildSystemPrompt } from "@/lib/agent/system-prompt";
 import { createEvalUserAndToken, validateEvalTokenBody } from "@/lib/auth/eval-token";
 import { getUserByBearerToken, type AuthUser } from "@/lib/auth/session";
 import { getUserPreferenceMemory } from "@/lib/commerce/memory";
@@ -69,6 +70,38 @@ describe("Day 3 polish fix: isFailoverEligibleError", () => {
     expect(isFailoverEligibleError(mkApiErr(500, false))).toBe(true);
     expect(isFailoverEligibleError(mkApiErr(503, false))).toBe(true);
     expect(isFailoverEligibleError(mkApiErr(400, true))).toBe(true);
+
+    // Day 4 eval fix (I02): unwrap Vercel AI SDK RetryError wrapping 503/high-demand errors.
+    const retry503 = new RetryError({
+      message: "Failed after 3 attempts. Last error: This model is currently experiencing high demand.",
+      reason: "maxRetriesExceeded",
+      errors: [mkApiErr(503, true)],
+    });
+    expect(isFailoverEligibleError(retry503)).toBe(true);
+
+    const retry401 = new RetryError({
+      message: "Failed after 1 attempt.",
+      reason: "errorNotRetryable",
+      errors: [mkApiErr(401, false)],
+    });
+    expect(isFailoverEligibleError(retry401)).toBe(false);
+
+    expect(
+      isFailoverEligibleError(
+        new Error("This model is currently experiencing high demand. Please try again later.")
+      )
+    ).toBe(true);
+  });
+
+  it("Day 4 eval fix: system prompt enforces English default in auto mode, allergen disclosure, and user-typed custom address", () => {
+    const autoPrompt = buildSystemPrompt({
+      contextSummary: "USER PROFILE",
+      languageMode: "auto",
+      city: "Bengaluru",
+    });
+    expect(autoPrompt).toContain("Default strictly to English");
+    expect(autoPrompt).toContain("explicitly refuse it citing the allergen conflict");
+    expect(autoPrompt).toContain("pass that exact address as delivery_address to preview_order");
   });
 });
 
