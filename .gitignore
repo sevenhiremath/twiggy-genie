@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.vercel/
+coverage/
+tsconfig.tsbuildinfo
+next-env.d.ts
+*.log
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local temporary scratch / duplicate archive
+dataset/

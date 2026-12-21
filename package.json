@@ -1,0 +1,46 @@
+{
+  "name": "twiggy-genie",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3000",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "db:push": "drizzle-kit push --force",
+    "db:seed": "tsx src/db/seed.ts",
+    "test": "vitest run",
+    "eval": "tsx scripts/run-evals.ts --concurrency 1 --delay-ms 4000",
+    "verify:mcp": "tsx scripts/verify-mcp-client.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "1.2.18",
+    "@ai-sdk/groq": "1.2.9",
+    "@modelcontextprotocol/sdk": "^1.25.2",
+    "ai": "4.3.16",
+    "drizzle-orm": "0.41.0",
+    "jose": "6.0.10",
+    "lucide-react": "0.487.0",
+    "next": "15.3.2",
+    "pg": "8.14.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.1.4",
+    "@types/node": "22.15.3",
+    "@types/pg": "8.11.11",
+    "@types/react": "19.1.2",
+    "@types/react-dom": "19.1.2",
+    "dotenv": "16.5.0",
+    "drizzle-kit": "0.30.6",
+    "eslint": "9.25.0",
+    "eslint-config-next": "15.3.2",
+    "tailwindcss": "4.1.4",
+    "tsx": "4.19.3",
+    "typescript": "5.8.3",
+    "vitest": "3.1.2"
+  }
+}
