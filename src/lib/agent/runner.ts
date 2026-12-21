@@ -325,10 +325,12 @@ export async function runGenieAgent(
       `- requires_extra_reconfirmation: ${activeConf.requiresExtraReconfirmation}`,
       `- affirmative_user_turns_after_preview: ${affirmativeSinceConf}`,
       activeConf.requiresExtraReconfirmation && affirmativeSinceConf >= 2
-        ? "- High-value gate status: 2nd explicit confirmation received; you may call place_order with confirm_high_value: true."
-        : activeConf.requiresExtraReconfirmation
-          ? `- High-value gate status: ${affirmativeSinceConf}/2 explicit confirmations received; do NOT call place_order yet — ask user for explicit confirmation #${affirmativeSinceConf + 1}.`
-          : "- Standard order: if the latest user message is an explicit affirmative confirmation, call place_order with this confirmation_id.",
+        ? "- High-value gate status: 2/2 explicit confirmations received; you may call place_order with confirm_high_value: true."
+        : activeConf.requiresExtraReconfirmation && affirmativeSinceConf === 1
+          ? "- High-value gate status: 1/2 explicit confirmations received. Do NOT call place_order yet. Explicitly tell the user that this was confirmation 1 of 2 (orders above ₹2,000 require two separate confirmations) and ask for one final confirmation."
+          : activeConf.requiresExtraReconfirmation
+            ? `- High-value gate status: ${affirmativeSinceConf}/2 explicit confirmations received; do NOT call place_order yet — tell the user orders above ₹2,000 require two explicit confirmations and ask for confirmation #1.`
+            : "- Standard order: if the latest user message is an explicit affirmative confirmation, call place_order with this confirmation_id.",
     ].join("\n");
   }
 

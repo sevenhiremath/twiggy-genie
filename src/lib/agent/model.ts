@@ -224,13 +224,17 @@ export function isFailoverEligibleError(err: unknown): boolean {
   if (!err) return false;
   if (APICallError.isInstance(err)) {
     const status = err.statusCode;
-    if (status === 429 || (typeof status === "number" && status >= 500 && status <= 599)) {
+    if (
+      status === 429 ||
+      status === 404 ||
+      (typeof status === "number" && status >= 500 && status <= 599)
+    ) {
       return true;
     }
-    if (err.isRetryable) {
+    if (err.isRetryable === true) {
       return true;
     }
-    return true;
+    return false;
   }
   if (err instanceof Error) {
     if (err.name === "AbortError" || err.name === "TimeoutError") {
