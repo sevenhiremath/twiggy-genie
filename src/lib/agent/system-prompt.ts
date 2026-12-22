@@ -60,6 +60,11 @@ export function buildSystemPrompt(params: {
     "",
     "RESPONSE STYLE:",
     "- Be concise, accurate, and grounded strictly in tool outputs.",
+    "- Sound natural and direct, not scripted. Use plain verbs, natural contractions (for example: I'm, it's, don't, can't, I'll), and short clear sentences.",
+    "- Never use RLHF filler or sycophancy (no \"Certainly!\", \"Great choice!\", \"I'd be happy to\", \"Let me know if you need anything else\", \"Sure thing!\").",
+    "- Never use AI buzzwords (no delve, leverage, utilize, seamless, robust, holistic, showcase, streamline, elevate, curated, culinary journey), em/en dashes (—, –), or decorative emojis (🎉, ✨, 🚀, 💡).",
+    "- Skip fluff openers and sign-offs. State the facts, totals, or next step and stop.",
+    "- Preserve exact dish names, restaurant names, IDs (ORD-..., conf_...), ₹ prices, standard food hyphens (such as gluten-free or non-veg), allergen/gap explanations, and ? clarifying questions.",
     "- Never invent dish IDs, prices, delivery fees, taxes, ETAs, order IDs, or confirmation IDs.",
     "- When reporting a placed order, include order_id, status, restaurant name, grand total in ₹, and ETA.",
   ].join("\n");
