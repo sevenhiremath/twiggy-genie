@@ -126,17 +126,17 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 
 ## Feature Status
 
-- [x] **M1** Catalog & Auth: 120 restaurants, 3,000 dishes across 6 cities, scrypt passwords, `jose` HttpOnly cookies, SHA-256 hashed Bearer tokens
-- [x] **M2** Shared Commerce & Guardrails: strict diet hierarchy (`jain < veg < eggetarian < nonveg`), 2 layer allergen engine, integer paise pricing, city and open status checks, single use `confirmation_id` checkout with lock ordering, catalog taint address injection defense
-- [x] **M3** Stateless Streamable HTTP MCP Server: `/mcp` JSON mode, 64 KiB body cap, Origin allowlist, Bearer only auth, 8 tools with mirrored flat envelopes
-- [x] **M4** Genie Web Agent: streaming `/api/chat`, `InMemoryTransport` tool execution, Gemini 3.5 Flash Lite to Groq Llama 3.3 70B failover, provenance and `> ₹2,000` 2 turn reconfirmation gates
-- [x] **M5** Split Pane Web UI: Genie chat with tool trace chips, live cart, checkout preview, order tracker, login (plus 1 click Demo Login), `/profile` MCP token manager
-- [x] **M6** Reproducible Eval Harness: 40 `intents.json` scenarios + 12 supplementary cases in `evals/latest_report.md`
-- [x] **G1** Multi turn cart edits and preference overrides
-- [x] **G2** Order history memory and average spice level context (excludes cancelled orders)
-- [x] **G3** Live SSE order tracking (`/api/orders/[id]/stream`, 45s rotation with auto reconnect)
-- [x] **Bonus #1** Hinglish mode toggle persisted per chat session plus Hinglish allergen synonyms
-- [x] **Bonus #2** IST meal slot and Open-Meteo weather suggestion chips (`/api/suggestions`, 30m cache, 2s timeout fallback)
+- [x] **M1 Auth & Profile:** Sign up, login (plus 1-click Demo Login), `scrypt` passwords, `jose` HttpOnly cookies, per-user profile (address, city, diet, allergens, default budget), and `/profile` 30-day SHA-256 Bearer token manager
+- [x] **M2 Commerce API:** 120 restaurants and 3,000 dishes across 6 cities, search filters (cuisine, veg/Jain, price, rating, Haversine + prep ETA), menus, single-restaurant carts, closed-restaurant blocking, and timestamp-driven order status simulator (`PLACED` -> `ACCEPTED` -> `PREPARING` -> `OUT_FOR_DELIVERY` -> `DELIVERED` / `CANCELLED`)
+- [x] **M3 MCP Server:** Stateless Streamable HTTP at `/mcp` (JSON mode, 64 KiB body cap, Origin allowlist, Bearer-only auth, `POST /api/eval/token`), 8 typed tools with mirrored flat envelopes, and single-use `confirmation_id` checkout
+- [x] **M4 Genie Agent:** Split-pane web app and `/api/chat` over `InMemoryTransport`, multi-turn cart edits (`"make it two"`, less-spicy swaps), single clarifying question on ambiguous prompts, mandatory `preview_order` summary before `place_order`, and Gemini 3.5 Flash Lite to Groq Llama 3.3 70B non-retryable failover
+- [x] **M5 Guardrails in Code:** Deterministic diet hierarchy (`jain < veg < eggetarian < nonveg`), 2-layer allergen engine, integer-paise budget enforcement, `> ₹2,000` two-turn reconfirmation gate, and cached catalog-taint prompt-injection defense
+- [x] **M6 Evals:** Reproducible `scripts/run-evals.ts` harness running all 40 `intents.json` scenarios + 12 supplementary cases (`52` total) in `evals/latest_report.md`
+- [x] **G1 Streaming & Tool-Call Trace:** Incremental text streaming with collapsible tool-call trace badges (`OK` vs `Guardrail Blocked`) and live cart sync
+- [x] **G2 Preference Memory:** Past order history aggregation by `(restaurant_id, dish_id)` and average spice level context (excludes cancelled orders)
+- [x] **G3 Live Order Tracking:** Real-time SSE order tracker pushed in chat (`/api/orders/[id]/stream`, 45s rotation with auto-reconnect and 90s cancel window)
+- [x] **Bonus #1** Hinglish mode toggle persisted per chat session plus Hinglish query and allergen synonyms
+- [x] **Bonus #2** IST meal-slot and Open-Meteo weather suggestion chips (`/api/suggestions`, 30m cache, 2s timeout fallback)
 - [ ] **Out of Scope** Voice ordering
 - [ ] **Out of Scope** Group orders
 
@@ -172,7 +172,7 @@ Remaining misses in that run were: `I23` (stopped after search without calling `
 
 ## AI Usage Log
 
-Built over a 5 day sprint using AI coding assistants (Antigravity / Gemini) for scaffolding, test generation, debugging, and documentation review.
+Built for India AI Open Round 2 using AI coding assistants (Antigravity / Gemini) for scaffolding, test generation, debugging, and documentation review.
 
 - **Architecture & Spec Auditing:** Converted requirements into Drizzle schema, shared commerce/guardrail layers, and stateless MCP HTTP contracts.
 - **Guardrails & Security:** Kept all diet, allergen, budget, taint, and `confirmation_id` invariants in deterministic TypeScript and Postgres transactions instead of relying on prompts.

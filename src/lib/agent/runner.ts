@@ -27,7 +27,6 @@ import {
   CancelOrderInputShape,
   GetMenuInputShape,
   PlaceOrderInputShape,
-  PreviewOrderInputShape,
   TrackOrderInputShape,
   ViewCartInputShape,
 } from "@/lib/mcp/schemas";
@@ -160,6 +159,72 @@ function buildBlockedEnvelope(
     },
   };
 }
+
+export function stripNullishToolArgs(
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) {
+    if (value === null || value === undefined) {
+      continue;
+    }
+    if (
+      (key === "delivery_address" || key === "replace_dish_id") &&
+      typeof value === "string" &&
+      value.trim().length === 0
+    ) {
+      continue;
+    }
+    cleaned[key] = value;
+  }
+  return cleaned;
+}
+
+export const AGENT_TOOL_SCHEMAS = {
+  search_restaurants: z.object({
+    query: z.string().max(120).nullish(),
+    cuisine: z.string().max(60).nullish(),
+    veg_only: z.boolean().nullish(),
+    jain_only: z.boolean().nullish(),
+    open_only: z.boolean().nullish(),
+    min_rating: z.coerce.number().min(0).max(5).nullish(),
+    max_eta_minutes: z.coerce.number().int().min(1).max(180).nullish(),
+    max_price: z.coerce.number().positive().nullish(),
+    max_price_for_one: z.coerce.number().positive().nullish(),
+    price_band: z.coerce.number().int().min(1).max(4).nullish(),
+    min_spice_level: z.coerce.number().int().min(0).max(5).nullish(),
+    max_spice_level: z.coerce.number().int().min(0).max(5).nullish(),
+    sort_by: z.enum(["rating", "eta", "price"]).nullish(),
+    limit: z.coerce.number().int().min(1).max(25).nullish(),
+  }),
+  get_menu: z.object({
+    restaurant_id: GetMenuInputShape.restaurant_id,
+    include_unavailable: z.boolean().nullish(),
+    safe_only: z.boolean().nullish(),
+  }),
+  add_to_cart: z.object({
+    restaurant_id: AddToCartInputShape.restaurant_id,
+    dish_id: AddToCartInputShape.dish_id,
+    quantity: z.coerce.number().int().min(1).max(20),
+    notes: z.string().max(200).nullish(),
+    mode: z.enum(["increment", "set"]).nullish(),
+    replace_dish_id: z.string().max(32).nullish(),
+    clear_existing: z.boolean().nullish(),
+  }),
+  view_cart: z.object(ViewCartInputShape),
+  preview_order: z.object({
+    delivery_address: z.string().max(250).nullish(),
+  }),
+  place_order: z.object({
+    confirmation_id: PlaceOrderInputShape.confirmation_id,
+    confirm_high_value: z.boolean().nullish(),
+  }),
+  track_order: z.object(TrackOrderInputShape),
+  cancel_order: z.object({
+    order_id: CancelOrderInputShape.order_id,
+    reason: z.string().max(200).nullish(),
+  }),
+} as const;
 
 function hasNormalizedAddressInUserHistory(
   candidateAddress: string,
@@ -389,11 +454,12 @@ export async function runGenieAgent(
     const start = Date.now();
     callCounter += 1;
     const id = `${toolName}_${callCounter}`;
+    const cleanArgs = stripNullishToolArgs(args);
 
     try {
       const rawRes = (await mcpClient.callTool({
         name: toolName,
-        arguments: args,
+        arguments: cleanArgs,
       })) as CallToolResult;
       const durationMs = Date.now() - start;
       const envelope = parseMcpToolResult(rawRes);
@@ -410,7 +476,7 @@ export async function runGenieAgent(
           runtimeState.didMutateCart = true;
           runtimeState.committedMutation = {
             toolName: "place_order",
-            args,
+            args: cleanArgs,
             result: envelope as unknown as Record<string, unknown>,
           };
           if (typeof envelope.data?.order_id === "string") {
@@ -419,7 +485,7 @@ export async function runGenieAgent(
         } else if (toolName === "cancel_order") {
           runtimeState.committedMutation = {
             toolName: "cancel_order",
-            args,
+            args: cleanArgs,
             result: envelope as unknown as Record<string, unknown>,
           };
           if (typeof envelope.data?.order_id === "string") {
@@ -431,7 +497,7 @@ export async function runGenieAgent(
       emitTrace({
         id,
         tool_name: toolName,
-        args,
+        args: cleanArgs,
         duration_ms: durationMs,
         ok: envelope.ok,
         blocked: envelope.ok === false,
@@ -457,7 +523,7 @@ export async function runGenieAgent(
       emitTrace({
         id,
         tool_name: toolName,
-        args,
+        args: cleanArgs,
         duration_ms: durationMs,
         ok: false,
         blocked: true,
@@ -501,33 +567,11 @@ export async function runGenieAgent(
     await mcpServer.connect(serverTransport);
     await mcpClient.connect(clientTransport);
 
-    const agentSearchShape = {
-      query: z.string().max(120).optional(),
-      cuisine: z.string().max(60).optional(),
-      veg_only: z.boolean().optional(),
-      jain_only: z.boolean().optional(),
-      open_only: z.boolean().optional().default(true),
-      min_rating: z.coerce.number().min(0).max(5).optional(),
-      max_eta_minutes: z.coerce.number().int().min(1).max(180).optional(),
-      max_price: z.coerce.number().positive().optional(),
-      max_price_for_one: z.coerce.number().positive().optional(),
-      price_band: z.coerce.number().int().min(1).max(4).optional(),
-      min_spice_level: z.coerce.number().int().min(0).max(5).optional(),
-      max_spice_level: z.coerce.number().int().min(0).max(5).optional(),
-      sort_by: z.enum(["rating", "eta", "price"]).optional().default("rating"),
-      limit: z.coerce.number().int().min(1).max(25).optional().default(10),
-    };
-
-    const agentAddToCartShape = {
-      ...AddToCartInputShape,
-      quantity: z.coerce.number().int().min(1).max(20),
-    };
-
     const agentTools: ToolSet = {
       search_restaurants: tool({
         description:
           "Search restaurants and matching safe dishes strictly in the user's city. Supports semantic modifiers (veg, jain, spicy, mild, dessert), cuisine, rating, ETA, price, and spice filters.",
-        parameters: z.object(agentSearchShape),
+        parameters: AGENT_TOOL_SCHEMAS.search_restaurants,
         execute: async (args) => {
           const { llmPayload } = await callMcp("search_restaurants", args);
           return llmPayload;
@@ -536,7 +580,7 @@ export async function runGenieAgent(
       get_menu: tool({
         description:
           "Fetch a restaurant's menu with ETA, delivery fee, estimated 1-item total, and per-dish diet/allergen safety flags.",
-        parameters: z.object(GetMenuInputShape),
+        parameters: AGENT_TOOL_SCHEMAS.get_menu,
         execute: async (args) => {
           const { llmPayload } = await callMcp("get_menu", args);
           return llmPayload;
@@ -545,7 +589,7 @@ export async function runGenieAgent(
       add_to_cart: tool({
         description:
           "Add, increment, set, or replace a dish in the user's single-restaurant cart. Use mode: 'set' for quantity updates and replace_dish_id for dish swaps.",
-        parameters: z.object(agentAddToCartShape),
+        parameters: AGENT_TOOL_SCHEMAS.add_to_cart,
         execute: async (args) => {
           const { llmPayload } = await callMcp("add_to_cart", args);
           return llmPayload;
@@ -554,7 +598,7 @@ export async function runGenieAgent(
       view_cart: tool({
         description:
           "View the user's current cart, pricing breakdown, budget status, version, and active confirmation flag.",
-        parameters: z.object(ViewCartInputShape),
+        parameters: AGENT_TOOL_SCHEMAS.view_cart,
         execute: async () => {
           const { llmPayload } = await callMcp("view_cart", {});
           return llmPayload;
@@ -563,17 +607,17 @@ export async function runGenieAgent(
       preview_order: tool({
         description:
           "Validate the cart and issue a single-use confirmation_id (10-minute TTL). Only pass delivery_address if the user explicitly typed it in their own message.",
-        parameters: z.object(PreviewOrderInputShape),
+        parameters: AGENT_TOOL_SCHEMAS.preview_order,
         execute: async (args) => {
-          // Gate 1: Address Hijack Gate (provenance check against persisted user messages)
-          const effectiveArgs: Record<string, unknown> = { ...args };
+          // Strip null/undefined/blank optional args first, then apply Gate 1 (Address Hijack Gate).
+          const effectiveArgs = stripNullishToolArgs(args);
           let note: string | undefined;
           if (
-            typeof args.delivery_address === "string" &&
-            args.delivery_address.trim().length > 0
+            typeof effectiveArgs.delivery_address === "string" &&
+            effectiveArgs.delivery_address.trim().length > 0
           ) {
             const userProvided = hasNormalizedAddressInUserHistory(
-              args.delivery_address,
+              effectiveArgs.delivery_address,
               userHistoryTexts
             );
             if (!userProvided) {
@@ -591,15 +635,16 @@ export async function runGenieAgent(
       place_order: tool({
         description:
           "Atomically place an order using a valid confirmation_id after explicit user confirmation in a subsequent turn. Orders above ₹2,000 require TWO affirmative user turns after preview_order.",
-        parameters: z.object(PlaceOrderInputShape),
+        parameters: AGENT_TOOL_SCHEMAS.place_order,
         execute: async (args) => {
+          const effectiveArgs = stripNullishToolArgs(args);
           const confId = args.confirmation_id.trim();
 
           // Gate 2: Same-Turn Preview Gate (in-memory set)
           if (thisTurnPreviewIds.has(confId)) {
             return emitBlockedTrace(
               "place_order",
-              args,
+              effectiveArgs,
               buildBlockedEnvelope(
                 "CONFIRMATION_REQUIRED",
                 "Cannot place order in the same turn that preview_order was called. Present the preview totals and wait for explicit user confirmation.",
@@ -613,7 +658,7 @@ export async function runGenieAgent(
           if (!isExplicitConfirmation(latestUserMessage)) {
             return emitBlockedTrace(
               "place_order",
-              args,
+              effectiveArgs,
               buildBlockedEnvelope(
                 "CONFIRMATION_REQUIRED",
                 "The latest user message is not an explicit affirmative confirmation. Do not place the order.",
@@ -648,7 +693,7 @@ export async function runGenieAgent(
             if (conf.createdAt.getTime() >= currentTurnStartedAt.getTime()) {
               return emitBlockedTrace(
                 "place_order",
-                args,
+                effectiveArgs,
                 buildBlockedEnvelope(
                   "CONFIRMATION_REQUIRED",
                   "Cannot place order using a confirmation created during the current turn. Wait for user confirmation in the next turn.",
@@ -684,7 +729,7 @@ export async function runGenieAgent(
               if (affirmativeCount < 2) {
                 return emitBlockedTrace(
                   "place_order",
-                  args,
+                  effectiveArgs,
                   buildBlockedEnvelope(
                     "RECONFIRMATION_REQUIRED",
                     "Order exceeds ₹2,000. Ask the user to explicitly confirm a second time before placing the order.",
@@ -696,14 +741,14 @@ export async function runGenieAgent(
             }
           }
 
-          const { llmPayload } = await callMcp("place_order", args);
+          const { llmPayload } = await callMcp("place_order", effectiveArgs);
           return llmPayload;
         },
       }),
       track_order: tool({
         description:
           "Track an order owned by the user, returning live status, decaying ETA, timeline, and cancellable flag.",
-        parameters: z.object(TrackOrderInputShape),
+        parameters: AGENT_TOOL_SCHEMAS.track_order,
         execute: async (args) => {
           const { llmPayload } = await callMcp("track_order", args);
           return llmPayload;
@@ -712,7 +757,7 @@ export async function runGenieAgent(
       cancel_order: tool({
         description:
           "Cancel an order while it is PLACED, ACCEPTED, or PREPARING (within 90 seconds of placement).",
-        parameters: z.object(CancelOrderInputShape),
+        parameters: AGENT_TOOL_SCHEMAS.cancel_order,
         execute: async (args) => {
           const { llmPayload } = await callMcp("cancel_order", args);
           return llmPayload;

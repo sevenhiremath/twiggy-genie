@@ -312,4 +312,73 @@ describe("Genie runner InMemoryTransport & 4 code-level gates", () => {
     const dbOrders = await getDb().select().from(orders).where(eq(orders.userId, user.id));
     expect(dbOrders.length).toBe(1);
   });
+
+  it("handles Groq-style null optional tool arguments end-to-end over InMemoryTransport", async () => {
+    const { user, sessionId } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const turnStart = new Date();
+    await addUserMessage(sessionId, "spicy veg meal under 350", turnStart);
+
+    const groqNullArgsModel = makeToolCallModel([
+      {
+        toolCall: {
+          toolCallId: "tc_null_search",
+          toolName: "search_restaurants",
+          args: {
+            query: "spicy veg",
+            cuisine: null,
+            veg_only: true,
+            jain_only: null,
+            open_only: null,
+            max_price: 350,
+            sort_by: null,
+            limit: null,
+          },
+        },
+      },
+      {
+        toolCall: {
+          toolCallId: "tc_null_add",
+          toolName: "add_to_cart",
+          args: {
+            restaurant_id: "R001",
+            dish_id: "D0011",
+            quantity: 1,
+            notes: null,
+            mode: null,
+            replace_dish_id: null,
+            clear_existing: null,
+          },
+        },
+      },
+      {
+        toolCall: {
+          toolCallId: "tc_null_preview",
+          toolName: "preview_order",
+          args: {
+            delivery_address: null,
+          },
+        },
+      },
+      { text: "Preview ready with stripped null args." },
+    ]);
+
+    const res = await runGenieAgent({
+      authUser: user,
+      sessionId,
+      historyMessages: [{ role: "user", content: "spicy veg meal under 350" }],
+      latestUserMessage: "spicy veg meal under 350",
+      languageMode: "en",
+      currentTurnStartedAt: turnStart,
+      providersOverride: [groqNullArgsModel],
+    });
+
+    expect(res.toolTraces.map((t) => t.tool_name)).toEqual([
+      "search_restaurants",
+      "add_to_cart",
+      "preview_order",
+    ]);
+    expect(res.toolTraces.every((t) => t.ok)).toBe(true);
+    // Null delivery_address must not trigger a false Address Hijack Gate warning
+    expect(res.toolTraces[2]?.note).toBeUndefined();
+  });
 });
