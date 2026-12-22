@@ -82,6 +82,8 @@ function WeatherIcon({ condition }: { condition: WeatherData["condition"] }) {
   }
 }
 
+const suggestionsCache = new Map<LanguageMode, NonNullable<SuggestionsResponse["data"]>>();
+
 export function SuggestionChips({
   languageMode,
   onLanguageModeChange,
@@ -89,12 +91,20 @@ export function SuggestionChips({
   onSelectPrompt,
   mode = "chips",
 }: SuggestionChipsProps) {
-  const [payload, setPayload] = useState<SuggestionsResponse["data"] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [payload, setPayload] = useState<SuggestionsResponse["data"] | null>(
+    () => suggestionsCache.get(languageMode) ?? null
+  );
+  const [loading, setLoading] = useState(() => !suggestionsCache.has(languageMode));
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = suggestionsCache.get(languageMode);
+    if (cached) {
+      setPayload(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     const url = `/api/suggestions?language_mode=${encodeURIComponent(languageMode)}`;
     fetch(url, { cache: "no-store" })
       .then(async (res) => {
@@ -104,6 +114,7 @@ export function SuggestionChips({
       .then((json) => {
         if (cancelled) return;
         if (json?.ok && json.data) {
+          suggestionsCache.set(languageMode, json.data);
           setPayload(json.data);
         }
       })
@@ -165,6 +176,7 @@ export function SuggestionChips({
             <button
               key={opt.id}
               type="button"
+              aria-pressed={languageMode === opt.id}
               onClick={() => onLanguageModeChange(opt.id)}
               className={`rounded-lg px-2.5 py-1 transition-colors ${
                 languageMode === opt.id

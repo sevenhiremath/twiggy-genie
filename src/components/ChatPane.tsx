@@ -57,6 +57,20 @@ interface StreamDataEvent {
   did_mutate_cart?: boolean;
 }
 
+function renderInlineBold(text: string) {
+  const parts = text.split(/(\*\*[^*\n]+?\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-stone-950">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
 export function ChatPane({
   user,
   memory,
@@ -136,6 +150,17 @@ export function ChatPane({
       setPendingTraces([]);
       pendingOrderIdRef.current = null;
       lastFinishedAssistantIdRef.current = null;
+      setMessages((prev) => {
+        const next = [...prev];
+        while (
+          next.length > 0 &&
+          next[next.length - 1].role === "assistant" &&
+          !next[next.length - 1].content.trim()
+        ) {
+          next.pop();
+        }
+        return next;
+      });
     },
   });
 
@@ -354,6 +379,7 @@ export function ChatPane({
           messages.map((msg, idx) => {
             const isUser = msg.role === "user";
             const isLastAssistant = !isUser && idx === messages.length - 1;
+            const hasContent = msg.content.trim().length > 0;
             const attachedTraces =
               tracesByMessageId[msg.id] ??
               (isLastAssistant && isLoading ? pendingTraces : []);
@@ -361,6 +387,16 @@ export function ChatPane({
             const attachedOrder = attachedOrderId
               ? ordersById.get(attachedOrderId)
               : undefined;
+
+            if (
+              !isUser &&
+              !hasContent &&
+              attachedTraces.length === 0 &&
+              !attachedOrder &&
+              !(isLastAssistant && isLoading)
+            ) {
+              return null;
+            }
 
             return (
               <div
@@ -376,15 +412,22 @@ export function ChatPane({
                   {!isUser && attachedTraces.length > 0 && (
                     <ToolCallTrace traces={attachedTraces} />
                   )}
-                  <div
-                    className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                      isUser
-                        ? "bg-stone-900 text-white"
-                        : "bg-stone-100 text-stone-900 border border-stone-200/70"
-                    }`}
-                  >
-                    {msg.content}
-                  </div>
+                  {hasContent ? (
+                    <div
+                      className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                        isUser
+                          ? "bg-stone-900 text-white"
+                          : "bg-stone-100 text-stone-900 border border-stone-200/70"
+                      }`}
+                    >
+                      {isUser ? msg.content : renderInlineBold(msg.content)}
+                    </div>
+                  ) : !isUser && isLastAssistant && isLoading ? (
+                    <div className="inline-flex items-center gap-2 rounded-2xl border border-stone-200/70 bg-stone-100 px-4 py-2.5 text-xs text-stone-600">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-600" />
+                      <span>Genie is checking live menus &amp; guardrails...</span>
+                    </div>
+                  ) : null}
                   {attachedOrder && (
                     <div className="mt-2.5">
                       <OrderTrackerCard

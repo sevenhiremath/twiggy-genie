@@ -73,8 +73,8 @@ export function GenieWorkspace(props: GenieWorkspaceProps) {
   }, [orders]);
 
   return (
-    <main className="flex h-screen w-full flex-col lg:grid lg:grid-cols-[1fr_380px] overflow-hidden bg-stone-50">
-      <div className="flex border-b border-stone-200 bg-white lg:hidden shrink-0">
+    <main className="flex h-screen w-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_380px] overflow-hidden bg-stone-50">
+      <div className="hidden max-lg:flex border-b border-stone-200 bg-white shrink-0">
         <button
           type="button"
           onClick={() => setMobileTab("chat")}
@@ -99,8 +99,8 @@ export function GenieWorkspace(props: GenieWorkspaceProps) {
         </button>
       </div>
       <div
-        className={`min-h-0 flex-1 lg:h-full overflow-hidden ${
-          mobileTab === "cart" ? "hidden lg:block" : "block"
+        className={`min-h-0 min-w-0 flex-1 lg:h-full overflow-hidden ${
+          mobileTab === "cart" ? "max-lg:hidden" : ""
         }`}
       >
         <ChatPane
@@ -118,8 +118,8 @@ export function GenieWorkspace(props: GenieWorkspaceProps) {
         />
       </div>
       <div
-        className={`min-h-0 flex-1 lg:h-full overflow-hidden ${
-          mobileTab === "chat" ? "hidden lg:block" : "block"
+        className={`min-h-0 min-w-0 flex-1 lg:h-full overflow-hidden ${
+          mobileTab === "chat" ? "max-lg:hidden" : ""
         }`}
       >
         <CartPanel
