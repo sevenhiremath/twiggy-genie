@@ -6,6 +6,7 @@ import { orderConfirmations, orders, users } from "@/db/schema";
 import { getIstMealSlot } from "@/lib/agent/context";
 import {
   FALLBACK_GROQ_MODEL,
+  LEGACY_GROQ_MODEL,
   PRIMARY_GEMINI_MODEL,
   calculateCostUsd,
   isFailoverEligibleError,
@@ -51,7 +52,8 @@ afterAll(async () => {
 describe("Day 3 agent helpers & polish fixes", () => {
   it("calculates exact USD token cost for Gemini and Groq models", () => {
     expect(calculateCostUsd(PRIMARY_GEMINI_MODEL, 1_000_000, 1_000_000)).toBe(2.8);
-    expect(calculateCostUsd(FALLBACK_GROQ_MODEL, 500_000, 200_000)).toBe(0.453);
+    expect(calculateCostUsd(FALLBACK_GROQ_MODEL, 500_000, 200_000)).toBe(0.307);
+    expect(calculateCostUsd(LEGACY_GROQ_MODEL, 500_000, 200_000)).toBe(0.453);
     expect(calculateCostUsd(PRIMARY_GEMINI_MODEL, 0, 0)).toBe(0);
   });
 

@@ -12,14 +12,20 @@ export interface ProviderTarget {
 
 export const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const LEGACY_GEMINI_MODEL = "gemini-2.5-flash";
-export const FALLBACK_GROQ_MODEL = "llama-3.3-70b-versatile";
+export const FALLBACK_GROQ_MODEL = "openai/gpt-oss-120b";
+export const SECONDARY_GROQ_MODEL = "openai/gpt-oss-20b";
+export const TERTIARY_GROQ_MODEL = "qwen/qwen3.8-27b";
+export const LEGACY_GROQ_MODEL = "llama-3.3-70b-versatile";
 export const FIRST_CHUNK_TIMEOUT_MS = 15_000;
 
 // USD per 1M tokens (standard paid-tier API pricing; Free Tier is $0)
 export const MODEL_PRICING_PER_1M_USD: Record<string, { input: number; output: number }> = {
   [PRIMARY_GEMINI_MODEL]: { input: 0.3, output: 2.5 },
   [LEGACY_GEMINI_MODEL]: { input: 0.3, output: 2.5 },
-  [FALLBACK_GROQ_MODEL]: { input: 0.59, output: 0.79 },
+  [FALLBACK_GROQ_MODEL]: { input: 0.33, output: 0.71 },
+  [SECONDARY_GROQ_MODEL]: { input: 0.1, output: 0.5 },
+  [TERTIARY_GROQ_MODEL]: { input: 0.2, output: 0.6 },
+  [LEGACY_GROQ_MODEL]: { input: 0.59, output: 0.79 },
 };
 
 export interface UsageTelemetry {
@@ -205,11 +211,22 @@ export function resolveProviderPlan(): ProviderTarget[] {
   const addGroq = () => {
     if (!groqKey) return;
     const groq = createGroq({ apiKey: groqKey });
-    targets.push({
-      provider: "groq",
-      modelId: FALLBACK_GROQ_MODEL,
-      model: groq(FALLBACK_GROQ_MODEL),
-    });
+    const primaryGroqModel = process.env.GROQ_MODEL?.trim() || FALLBACK_GROQ_MODEL;
+    const groqModels = [
+      primaryGroqModel,
+      SECONDARY_GROQ_MODEL,
+      TERTIARY_GROQ_MODEL,
+    ];
+    const seenModels = new Set<string>();
+    for (const modelId of groqModels) {
+      if (!modelId || seenModels.has(modelId)) continue;
+      seenModels.add(modelId);
+      targets.push({
+        provider: "groq",
+        modelId,
+        model: groq(modelId),
+      });
+    }
   };
 
   if (preferred === "groq") {
@@ -253,6 +270,9 @@ export function isFailoverEligibleError(
     if (err.isRetryable === true) {
       return true;
     }
+    if (/(?:does not exist|decommissioned|model_not_found|do not have access)/i.test(err.message)) {
+      return true;
+    }
     return false;
   }
   if (err instanceof Error) {
@@ -267,6 +287,10 @@ export function isFailoverEligibleError(
       msg.includes("429") ||
       msg.includes("rate limit") ||
       msg.includes("quota") ||
+      msg.includes("does not exist") ||
+      msg.includes("decommissioned") ||
+      msg.includes("model_not_found") ||
+      msg.includes("do not have access") ||
       msg.includes("timeout") ||
       msg.includes("timed out") ||
       msg.includes("500") ||

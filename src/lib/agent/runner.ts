@@ -778,6 +778,11 @@ export async function runGenieAgent(
 
       // Case A: Failover AFTER a committed place_order or cancel_order mutation.
       // NEVER re-run tools on fallback! Synthesize text-only reply.
+      const groqProviderOptions =
+        target.provider === "groq"
+          ? { groq: { reasoningFormat: "parsed" } }
+          : undefined;
+
       if (isFallbackAttempt && runtimeState.committedMutation !== null) {
         const committed = runtimeState.committedMutation;
         try {
@@ -787,6 +792,7 @@ export async function runGenieAgent(
               "Summarize the completed order action accurately and concisely in 1-3 sentences. Do not invent any details.",
             prompt: JSON.stringify(committed),
             maxTokens: 220,
+            providerOptions: groqProviderOptions,
           });
           totalPromptTokens += synth.usage?.promptTokens ?? 0;
           totalCompletionTokens += synth.usage?.completionTokens ?? 0;
@@ -813,7 +819,9 @@ export async function runGenieAgent(
           messages: messagesForAttempt,
           tools: agentTools,
           maxSteps: 10,
+          maxRetries: i + 1 < providers.length ? 1 : 2,
           temperature: 0.2,
+          providerOptions: groqProviderOptions,
           onStepFinish: (step) => {
             totalPromptTokens += step.usage?.promptTokens ?? 0;
             totalCompletionTokens += step.usage?.completionTokens ?? 0;

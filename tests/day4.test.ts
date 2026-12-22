@@ -91,6 +91,18 @@ describe("Day 3 polish fix: isFailoverEligibleError", () => {
         new Error("This model is currently experiencing high demand. Please try again later.")
       )
     ).toBe(true);
+
+    expect(
+      isFailoverEligibleError(
+        new APICallError({
+          message: "The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.",
+          url: "https://api.groq.com/openai/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 400,
+          isRetryable: false,
+        })
+      )
+    ).toBe(true);
   });
 
   it("Day 4 eval fix: system prompt enforces English default in auto mode, allergen disclosure, and user-typed custom address", () => {
