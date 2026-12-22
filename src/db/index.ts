@@ -74,17 +74,23 @@ export const db: DbClient = new Proxy({} as DbClient, {
   },
 });
 
-function isTransientDbError(err: unknown): boolean {
+const TRANSIENT_MESSAGE_SUBSTRINGS = [
+  "Connection terminated unexpectedly",
+  "Connection terminated due to connection timeout",
+  "timeout exceeded when trying to connect",
+] as const;
+
+export function isTransientDbError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const record = err as { code?: unknown; message?: unknown; cause?: unknown };
   if (typeof record.code === "string" && TRANSIENT_CODES.has(record.code)) {
     return true;
   }
-  if (
-    typeof record.message === "string" &&
-    record.message.includes("Connection terminated unexpectedly")
-  ) {
-    return true;
+  if (typeof record.message === "string") {
+    const message = record.message;
+    if (TRANSIENT_MESSAGE_SUBSTRINGS.some((sub) => message.includes(sub))) {
+      return true;
+    }
   }
   if (record.cause && record.cause !== err) {
     return isTransientDbError(record.cause);
