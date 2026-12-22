@@ -82,14 +82,17 @@ interface McpEnvelope {
   };
 }
 
-function wrapCatalogDescriptions(value: unknown): unknown {
+export function wrapCatalogDescriptions(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(wrapCatalogDescriptions);
   }
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k === "description" && typeof v === "string") {
+      if (
+        (k === "description" && typeof v === "string") ||
+        (k === "notes" && typeof v === "string" && v.trim().length > 0)
+      ) {
         out[k] = wrapUntrustedCatalogData(v);
       } else {
         out[k] = wrapCatalogDescriptions(v);
@@ -917,6 +920,7 @@ export async function runGenieAgent(
           tools: agentTools,
           maxSteps: 10,
           maxRetries: i + 1 < providers.length ? 1 : 2,
+          maxTokens: 2048,
           temperature: 0.2,
           providerOptions: groqProviderOptions,
           onStepFinish: (step) => {

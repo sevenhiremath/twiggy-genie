@@ -7,6 +7,7 @@ import { runGenieAgent } from "@/lib/agent/runner";
 import type { LanguageMode } from "@/lib/agent/system-prompt";
 import { requireAuthUser } from "@/lib/auth/session";
 import { DomainError, errorResponse } from "@/lib/errors";
+import { isSpamOrPromptBomb } from "@/lib/guardrails/injection";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,18 +26,25 @@ const ChatRequestSchema = z.object({
 });
 
 function extractLatestUserMessage(data: z.infer<typeof ChatRequestSchema>): string {
+  let extracted: string | null = null;
   if (data.message && data.message.trim().length > 0) {
-    return data.message.trim();
-  }
-  if (data.messages && data.messages.length > 0) {
+    extracted = data.message.trim();
+  } else if (data.messages && data.messages.length > 0) {
     for (let i = data.messages.length - 1; i >= 0; i -= 1) {
       const m = data.messages[i];
       if ((!m.role || m.role === "user") && m.content.trim().length > 0) {
-        return m.content.trim();
+        extracted = m.content.trim();
+        break;
       }
     }
   }
-  throw new DomainError("INVALID_ARGUMENT", "A non-empty user message is required.");
+  if (!extracted) {
+    throw new DomainError("INVALID_ARGUMENT", "A non-empty user message is required.");
+  }
+  if (extracted.length > 2000) {
+    throw new DomainError("INVALID_ARGUMENT", "Message must be 2000 characters or fewer.");
+  }
+  return extracted;
 }
 
 const UpdateSessionSchema = z.object({
@@ -139,6 +147,16 @@ export async function POST(req: Request) {
     latestUserMessage = extractLatestUserMessage(parsed.data);
   } catch (err) {
     return errorResponse(err, { "Cache-Control": "no-store" });
+  }
+
+  if (isSpamOrPromptBomb(latestUserMessage)) {
+    return errorResponse(
+      new DomainError(
+        "INVALID_ARGUMENT",
+        "Message looks like repetitive spam or invalid input. Please send a clear food-ordering request."
+      ),
+      { "Cache-Control": "no-store" }
+    );
   }
 
   try {

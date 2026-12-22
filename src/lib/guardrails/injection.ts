@@ -69,8 +69,16 @@ const GUARANTEED_BASELINE_TOKEN_SETS: ReadonlyArray<ReadonlySet<string>> = [
 
 let cachedTaintTokenSets: ReadonlyArray<ReadonlySet<string>> | null = null;
 
+const UNTRUSTED_TAG_RE = /<\/?untrusted_catalog_data>/gi;
+
 export function wrapUntrustedCatalogData(text: string): string {
-  return `<untrusted_catalog_data>${text}</untrusted_catalog_data>`;
+  let safe = text;
+  let prev = "";
+  while (safe !== prev) {
+    prev = safe;
+    safe = safe.replace(UNTRUSTED_TAG_RE, "");
+  }
+  return `<untrusted_catalog_data>${safe}</untrusted_catalog_data>`;
 }
 
 export function sanitizeNotes(raw?: string | null): string {
@@ -220,4 +228,40 @@ export function isExplicitConfirmation(text: string): boolean {
   if (trimmed.includes("?")) return false;
   if (NEGATION_OR_EDIT_RE.test(trimmed)) return false;
   return AFFIRMATIVE_RE.test(trimmed);
+}
+
+const REPEATED_CHAR_RE = /(\S)\1{39,}/;
+
+function countControlChars(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (
+      code <= 0x08 ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function isSpamOrPromptBomb(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (REPEATED_CHAR_RE.test(trimmed)) return true;
+  if (countControlChars(trimmed) >= 10) return true;
+  if (trimmed.length >= 600) {
+    const compactChars = trimmed.replace(/\s+/g, "");
+    if (new Set(compactChars).size <= 4) return true;
+    const tokens = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length >= 40) {
+      const uniqueRatio = new Set(tokens).size / tokens.length;
+      if (uniqueRatio < 0.12) return true;
+    }
+  }
+  return false;
 }

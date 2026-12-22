@@ -1,8 +1,9 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
+import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, RetryError, type LanguageModel } from "ai";
 
-export type LlmProvider = "gemini" | "groq";
+export type LlmProvider = "gemini" | "groq" | "openrouter";
 
 export interface ProviderTarget {
   provider: LlmProvider;
@@ -16,6 +17,7 @@ export const FALLBACK_GROQ_MODEL = "openai/gpt-oss-120b";
 export const SECONDARY_GROQ_MODEL = "openai/gpt-oss-20b";
 export const TERTIARY_GROQ_MODEL = "qwen/qwen3.8-27b";
 export const LEGACY_GROQ_MODEL = "llama-3.3-70b-versatile";
+export const PRIMARY_OPENROUTER_MODEL = "openrouter/free";
 export const FIRST_CHUNK_TIMEOUT_MS = 15_000;
 
 // USD per 1M tokens (standard paid-tier API pricing; Free Tier is $0)
@@ -26,6 +28,7 @@ export const MODEL_PRICING_PER_1M_USD: Record<string, { input: number; output: n
   [SECONDARY_GROQ_MODEL]: { input: 0.1, output: 0.5 },
   [TERTIARY_GROQ_MODEL]: { input: 0.2, output: 0.6 },
   [LEGACY_GROQ_MODEL]: { input: 0.59, output: 0.79 },
+  [PRIMARY_OPENROUTER_MODEL]: { input: 0, output: 0 },
 };
 
 export interface UsageTelemetry {
@@ -190,6 +193,7 @@ export function resolveProviderPlan(): ProviderTarget[] {
   const geminiKey =
     process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || "";
   const groqKey = process.env.GROQ_API_KEY?.trim() || "";
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim() || "";
   const preferred = (process.env.LLM_PROVIDER?.trim().toLowerCase() || "gemini") as string;
 
   const targets: ProviderTarget[] = [];
@@ -229,6 +233,20 @@ export function resolveProviderPlan(): ProviderTarget[] {
     }
   };
 
+  const addOpenRouter = () => {
+    if (!openRouterKey) return;
+    const openrouter = createOpenAI({
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey: openRouterKey,
+    });
+    const modelId = process.env.OPENROUTER_MODEL?.trim() || PRIMARY_OPENROUTER_MODEL;
+    targets.push({
+      provider: "openrouter",
+      modelId,
+      model: openrouter(modelId),
+    });
+  };
+
   const addSecondaryGemini = () => {
     if (!geminiKey) return;
     const primaryId = process.env.GEMINI_MODEL?.trim() || PRIMARY_GEMINI_MODEL;
@@ -244,10 +262,12 @@ export function resolveProviderPlan(): ProviderTarget[] {
   if (preferred === "groq") {
     addGroq();
     addGemini();
+    addOpenRouter();
     addSecondaryGemini();
   } else {
     addGemini();
     addGroq();
+    addOpenRouter();
     addSecondaryGemini();
   }
 
