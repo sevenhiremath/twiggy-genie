@@ -372,7 +372,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
         </div>
       </form>
 
-      {/* Personal MCP Bearer Token & Snippets */}
+      {user.is_eval ? <p className="text-sm text-stone-600">Create a personal account to mint an MCP token.</p> : (
       <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
         <div className="flex items-start justify-between gap-4 pb-3 border-b border-stone-100">
           <div className="flex items-center gap-2">
@@ -497,7 +497,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
             </p>
           </div>
         </div>
-      </section>
+      </section>)}
     </div>
   );
 }

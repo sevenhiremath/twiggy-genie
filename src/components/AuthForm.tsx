@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Loader2, Sparkles, UtensilsCrossed } from "lucide-react";
+import { Bowl } from "./Bowl";
+import { Loader2, ArrowUpRight } from "lucide-react";
 import {
   CANONICAL_CITIES,
   CANONICAL_DIETS,
@@ -13,7 +13,7 @@ import {
 type Mode = "login" | "signup";
 
 export function AuthForm() {
-  const router = useRouter();
+
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,8 +42,7 @@ export function AuthForm() {
         setError(body?.error?.message ?? "Demo login failed.");
         return;
       }
-      router.push("/");
-      router.refresh();
+      window.location.replace("/");
     } catch {
       setError("Network error during demo login.");
     } finally {
@@ -72,8 +71,7 @@ export function AuthForm() {
         setError(body?.error?.message ?? "Authentication failed.");
         return;
       }
-      router.push("/");
-      router.refresh();
+      window.location.replace("/");
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -82,22 +80,10 @@ export function AuthForm() {
   };
 
   return (
-    <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-7 shadow-sm">
-      <div className="flex items-center gap-2.5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-orange-600 text-white shadow-sm">
-          <UtensilsCrossed className="h-5 w-5" />
-        </div>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-stone-900">
-            Twiggy Genie
-          </h1>
-          <p className="text-xs text-stone-500">
-            AI food ordering over guarded MCP tools
-          </p>
-        </div>
-      </div>
-
-      {/* 1-Click Demo Login */}
+    <div className="login-sheet">
+      <h1><Bowl />Twiggy Genie</h1>
+      <p>Search menus, build a cart and track your order.</p>
+      {/* Try the demo */}
       <button
         type="button"
         onClick={handleDemoLogin}
@@ -107,17 +93,17 @@ export function AuthForm() {
         {demoLoading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
-          <Sparkles className="h-4 w-4" />
+          <ArrowUpRight className="order-last h-4 w-4" />
         )}
-        1-Click Demo Login
+        Try the demo
       </button>
       <p className="mt-2 text-center text-[11px] text-stone-400">
-        {DEMO_USER_EMAIL} · Bengaluru · Veg · ₹3,000 budget · 2 past orders
+        Bengaluru · Vegetarian · Starts with an empty cart
       </p>
 
       <div className="my-5 flex items-center gap-3 text-[11px] text-stone-400">
         <div className="h-px flex-1 bg-stone-200" />
-        <span>or use email</span>
+        <span>or continue with email</span>
         <div className="h-px flex-1 bg-stone-200" />
       </div>
 

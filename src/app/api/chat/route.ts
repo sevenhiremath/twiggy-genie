@@ -1,5 +1,8 @@
 import { createDataStreamResponse, type CoreMessage } from "ai";
-import { and, asc, eq } from "drizzle-orm";
+import { applyLimits, orderLimits } from "@/lib/agent/limits";
+import type { OrderLimits } from "@/db/schema";
+import { requestLimit } from "@/lib/request-limit";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, withDbReadRetry } from "@/db";
 import { chatMessages, chatSessions } from "@/db/schema";
@@ -22,6 +25,8 @@ const ChatRequestSchema = z.object({
   session_id: z.string().uuid().optional().nullable(),
   language_mode: z.enum(["auto", "en", "hinglish"]).optional(),
   message: z.string().trim().min(1).max(2000).optional(),
+  request_id: z.string().uuid().optional(),
+  reply_to: z.string().uuid().nullable().optional(),
   messages: z.array(IncomingMessageSchema).max(40).optional(),
 });
 
@@ -160,7 +165,11 @@ export async function POST(req: Request) {
   }
 
   try {
+    const limited = await requestLimit(req, "chat", 30, user.id) ??
+      await requestLimit(req, "chat-ip", 120);
+    if (limited) return limited;
     const db = getDb();
+    let savedLimits: OrderLimits | null = null;
     let sessionId = parsed.data.session_id ?? null;
     let languageMode: LanguageMode = parsed.data.language_mode ?? "auto";
 
@@ -175,6 +184,7 @@ export async function POST(req: Request) {
       if (existing.length === 0) {
         throw new DomainError("NOT_FOUND", "Chat session was not found.");
       }
+      savedLimits = existing[0].orderLimits;
       if (parsed.data.language_mode) {
         languageMode = parsed.data.language_mode;
         await db
@@ -204,31 +214,40 @@ export async function POST(req: Request) {
       sessionId = created.id;
     }
 
+    const limits = orderLimits(savedLimits, latestUserMessage);
     const activeSessionId = sessionId;
     const currentTurnStartedAt = new Date();
 
     // Persist current user message BEFORE running the agent so provenance & 2-turn checks see it in DB.
-    await db.insert(chatMessages).values({
+    const [turn] = await db.insert(chatMessages).values({
+      id: parsed.data.request_id,
       sessionId: activeSessionId,
       role: "user",
       content: latestUserMessage,
       toolCalls: null,
       createdAt: currentTurnStartedAt,
-    });
+    }).onConflictDoNothing().returning({ id: chatMessages.id });
+    if (!turn) return Response.json({ ok: false, error: {
+      code: "INVALID_ARGUMENT", message: "This message was already received. Refresh to see the result.",
+    } }, { status: 409 });
 
     const persistedMessages = await withDbReadRetry(() =>
       db
         .select({
+          id: chatMessages.id, checkout: chatMessages.checkout,
           role: chatMessages.role,
           content: chatMessages.content,
         })
         .from(chatMessages)
         .where(eq(chatMessages.sessionId, activeSessionId))
-        .orderBy(asc(chatMessages.createdAt))
+        .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)).limit(24)
     );
 
-    const historyMessages: CoreMessage[] = persistedMessages
-      .slice(-24)
+    const previous = persistedMessages[1];
+    const pending = persistedMessages[0]?.id === turn.id && previous?.role === "assistant" &&
+      (parsed.data.reply_to === undefined || parsed.data.reply_to === previous.id)
+      ? previous.checkout ?? undefined : undefined;
+    const historyMessages: CoreMessage[] = persistedMessages.reverse()
       .filter((m) => m.role === "user" || m.role === "assistant")
       .map((m) => ({
         role: m.role as "user" | "assistant",
@@ -248,7 +267,7 @@ export async function POST(req: Request) {
         });
 
         const agentResult = await runGenieAgent({
-          authUser: user,
+          authUser: applyLimits(user, limits), pending, signal: req.signal,
           sessionId: activeSessionId,
           historyMessages,
           latestUserMessage,
@@ -257,21 +276,24 @@ export async function POST(req: Request) {
           dataStream,
         });
 
-        await db.insert(chatMessages).values({
+        const [answer] = await db.insert(chatMessages).values({
+          checkout: agentResult.checkout,
           sessionId: activeSessionId,
           role: "assistant",
           content: agentResult.assistantText,
           toolCalls: agentResult.toolTraces.map((t) => ({ ...t })),
           createdAt: new Date(),
-        });
+        }).returning({ id: chatMessages.id });
 
         await db
           .update(chatSessions)
-          .set({ updatedAt: new Date() })
+          .set({ updatedAt: new Date(), orderLimits: agentResult.placedOrderId ? null : limits })
           .where(eq(chatSessions.id, activeSessionId));
 
         dataStream.writeData({
           type: "meta",
+          answer_id: answer.id,
+          checkout: agentResult.checkout ? { ...agentResult.checkout } : null,
           session_id: activeSessionId,
           placed_order_id: agentResult.placedOrderId,
           cancelled_order_id: agentResult.cancelledOrderId,
@@ -280,8 +302,8 @@ export async function POST(req: Request) {
         });
       },
       onError: (err) => {
-        console.error("[/api/chat stream error]", err);
-        return err instanceof Error ? err.message : "Failed to generate Genie response.";
+        console.error("[/api/chat stream error]", err instanceof Error ? err.name : "unknown");
+        return "Genie could not finish. Check your cart and orders before retrying.";
       },
     });
   } catch (err) {

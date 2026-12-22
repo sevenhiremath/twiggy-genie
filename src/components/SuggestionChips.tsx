@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  Clock3,
+  Clock3, ArrowUpLeft, Soup, Leaf, Users, IceCreamBowl, History,
   Cloud,
   CloudFog,
   CloudLightning,
@@ -193,49 +193,13 @@ export function SuggestionChips({
   }
 
   const chips = payload?.chips ?? [];
-  return (
-    <div className="space-y-2.5">
-      {lateNightActive && payload?.late_night && (
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200/80 rounded-xl px-3 py-1.5">
-          <MoonStar className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Late-night window active: {payload.late_night.total_network_count} restaurants open{" "}
-            {payload.late_night.hours_window}
-            {payload.late_night.city_restaurants.length > 0
-              ? ` (${payload.late_night.city_restaurants.length} in ${payload.city})`
-              : ""}
-          </span>
-        </div>
-      )}
-
-      {loading && chips.length === 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-14 animate-pulse rounded-2xl border border-stone-200 bg-stone-50"
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {chips.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => onSelectPrompt?.(chip.prompt)}
-              className="rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-left hover:border-orange-300 hover:bg-orange-50/40 transition-colors"
-            >
-              <span className="block text-[10px] font-semibold uppercase tracking-wide text-orange-700">
-                {chip.label}
-              </span>
-              <span className="block mt-0.5 text-xs text-stone-700 line-clamp-2">
-                {chip.prompt}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  return <div className="ideas" aria-busy={loading}>
+    {chips.map(chip => {
+      const Icon = chip.id === "two_people" ? Users : chip.id === "usual" ? History :
+        chip.id === "dessert" ? IceCreamBowl : chip.id === "hinglish" ? Leaf : chip.id === "weather" ? Sun : Soup;
+      return <button key={chip.id} title={chip.prompt} onClick={() => onSelectPrompt?.(chip.prompt)}>
+        <Icon size={19}/><span>{chip.prompt}</span><ArrowUpLeft size={17}/>
+      </button>;
+    })}
+  </div>;
 }

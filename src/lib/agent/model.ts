@@ -25,14 +25,14 @@ export const MODEL_PRICING_PER_1M_USD: Record<string, { input: number; output: n
   [PRIMARY_GEMINI_MODEL]: { input: 0.3, output: 2.5 },
   [LEGACY_GEMINI_MODEL]: { input: 0.3, output: 2.5 },
   [FALLBACK_GROQ_MODEL]: { input: 0.33, output: 0.71 },
-  [SECONDARY_GROQ_MODEL]: { input: 0.1, output: 0.5 },
+  [SECONDARY_GROQ_MODEL]: { input: 0.17, output: 0.36 },
   [TERTIARY_GROQ_MODEL]: { input: 0.2, output: 0.6 },
   [LEGACY_GROQ_MODEL]: { input: 0.59, output: 0.79 },
   [PRIMARY_OPENROUTER_MODEL]: { input: 0, output: 0 },
 };
 
 export interface UsageTelemetry {
-  provider: LlmProvider;
+  provider: LlmProvider | "server";
   modelId: string;
   promptTokens: number;
   completionTokens: number;
@@ -272,6 +272,18 @@ export function resolveProviderPlan(): ProviderTarget[] {
   }
 
   return targets;
+}
+
+// Retain the provider inventory for diagnostics. Bound the actual chat path.
+export function chatProviders(): ProviderTarget[] {
+  const plan = resolveProviderPlan();
+  const seen = new Set<LlmProvider>();
+  return plan.filter(({ provider }) => {
+    if (provider === "openrouter" && !process.env.OPENROUTER_MODEL?.trim()) return false;
+    if (seen.has(provider)) return false;
+    seen.add(provider);
+    return true;
+  }).slice(0, 2);
 }
 
 export function isFailoverEligibleError(

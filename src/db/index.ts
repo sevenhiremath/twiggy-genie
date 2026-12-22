@@ -13,25 +13,18 @@ const TRANSIENT_CODES = new Set([
   "EPIPE",
 ]);
 
-function isLocalConnection(connectionString?: string): boolean {
-  if (!connectionString) return true;
-  return (
-    connectionString.includes("localhost") ||
-    connectionString.includes("127.0.0.1")
-  );
-}
-
 function createPool(): Pool {
-  const connectionString = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : undefined;
+  if (url && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    url.searchParams.set("sslmode", "verify-full");
+  }
+  const connectionString = url?.toString();
   const pool = new Pool({
     connectionString,
     max: 2,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 10000,
     allowExitOnIdle: true,
-    ssl: isLocalConnection(connectionString)
-      ? false
-      : { rejectUnauthorized: false },
   });
   pool.on("error", (err) => {
     console.error("[pg.Pool] idle client error:", err.message);

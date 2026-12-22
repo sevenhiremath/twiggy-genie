@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useChat } from "ai/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Bowl } from "./Bowl";
+import { DEMO_USER_EMAIL, DEMO_USER_PASSWORD } from "@/lib/constants";
 import {
   Bot,
   History,
@@ -12,8 +13,7 @@ import {
   PlusCircle,
   Send,
   Settings2,
-  Sparkles,
-  UtensilsCrossed,
+  ShoppingBag, RotateCcw,
 } from "lucide-react";
 import { OrderTrackerCard } from "./OrderTrackerCard";
 import { SuggestionChips } from "./SuggestionChips";
@@ -28,6 +28,8 @@ import type {
 } from "./types";
 
 interface ChatPaneProps {
+  openCart: () => void;
+  cartCount: number;
   user: SerializedUserProfile;
   memory: PreferenceMemory;
   initialSessionId: string | null;
@@ -52,6 +54,8 @@ interface StreamDataEvent {
   type?: string;
   session_id?: string;
   trace?: ToolTraceEntry;
+  answer_id?: string;
+  checkout?: InitialChatMessage["checkout"];
   placed_order_id?: string | null;
   cancelled_order_id?: string | null;
   did_mutate_cart?: boolean;
@@ -78,13 +82,28 @@ export function ChatPane({
   initialLanguageMode,
   initialMessages,
   mealSlotLabel,
-  mealSlotHint,
+  openCart, cartCount,
   ordersById,
   onCartSync,
   onOrderMutation,
   onOrderUpdate,
 }: ChatPaneProps) {
-  const router = useRouter();
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const resetDemo = async () => {
+    setResetting(true);
+    try {
+      const response = await fetch("/api/auth/login", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: DEMO_USER_EMAIL, password: DEMO_USER_PASSWORD }) });
+      if (!response.ok) throw Error();
+      window.location.replace("/");
+    } catch { setResetError(true); setResetting(false); }
+  };
+  const latest = initialMessages.at(-1);
+  const [checkout, setCheckout] = useState(latest?.checkout);
+  const replyTo = useRef(latest?.role === "assistant" ? latest.id : null);
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
   const [languageMode, setLanguageMode] = useState<LanguageMode>(initialLanguageMode);
   const [tracesByMessageId, setTracesByMessageId] = useState<Record<string, ToolTraceEntry[]>>(() => {
@@ -107,7 +126,7 @@ export function ChatPane({
   const {
     messages,
     input,
-    handleInputChange,
+    setInput, handleInputChange,
     handleSubmit,
     append,
     setMessages,
@@ -122,11 +141,13 @@ export function ChatPane({
       role: m.role,
       content: m.content,
     })),
-    body: {
-      session_id: sessionId,
-      language_mode: languageMode,
-    },
+    generateId: () => crypto.randomUUID(),
+    experimental_prepareRequestBody: ({ messages }) => ({
+      session_id: sessionId, language_mode: languageMode,
+      request_id: messages.at(-1)?.id, message: messages.at(-1)?.content, reply_to: replyTo.current,
+    }),
     onResponse: () => {
+      setCheckout(null);
       lastFinishedAssistantIdRef.current = null;
       pendingOrderIdRef.current = null;
     },
@@ -187,6 +208,8 @@ export function ChatPane({
         }
       } else if (item.type === "meta") {
         if (item.session_id) setSessionId(item.session_id);
+        replyTo.current = item.answer_id ?? null;
+        setCheckout(item.checkout);
         if (item.did_mutate_cart) shouldSyncCart = true;
         if (item.placed_order_id) {
           const orderId = item.placed_order_id;
@@ -211,7 +234,7 @@ export function ChatPane({
   }, [data, onCartSync, onOrderMutation]);
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messages.length) scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, pendingTraces.length, isLoading]);
 
   const handleLanguageModeChange = (nextMode: LanguageMode) => {
@@ -228,7 +251,10 @@ export function ChatPane({
   };
 
   const handleNewChat = () => {
+    setInput("");
     setSessionId(null);
+    replyTo.current = null;
+    setCheckout(null);
     setMessages([]);
     setTracesByMessageId({});
     setLiveOrderIdsByMessageId({});
@@ -242,99 +268,67 @@ export function ChatPane({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    window.location.replace("/login");
   };
 
+  const composer = (
+      <form
+        onSubmit={handleSubmit}
+        className="composer"
+      >
+        <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-stone-200 bg-stone-50 p-1.5 focus-within:border-orange-400 focus-within:ring-2 focus-within:ring-orange-100">
+          <input
+            type="text" ref={field} aria-label="Message Genie"
+            value={input}
+            onChange={handleInputChange}
+            placeholder={
+              languageMode === "hinglish"
+                ? "Kya mangwana hai?"
+                : "Try “masala dosa under ₹250”"
+            }
+            className="flex-1 bg-transparent px-3 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
+            disabled={isLoading}
+          />
+          <button
+            type="submit"
+            disabled={isLoading || !input.trim()}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50 transition-colors"
+          >
+            {isLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            <span className="sr-only">Send</span>
+          </button>
+        </div>
+      </form>
+  );
   const lastMessage = messages[messages.length - 1];
   const showPendingOnNewBubble = isLoading && lastMessage?.role === "user";
 
   return (
-    <section className="flex h-full flex-col bg-white min-w-0">
-      {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-5 py-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-white">
-            <UtensilsCrossed className="h-4.5 w-4.5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold text-stone-900">Twiggy Genie</h1>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-stone-500 flex-wrap">
-              <span>{user.city}</span>
-              <span>·</span>
-              <span className="capitalize">{user.diet}</span>
-              {user.allergens.length > 0 && (
-                <>
-                  <span>·</span>
-                  <span className="text-rose-600 font-medium">
-                    No {user.allergens.join(", ")}
-                  </span>
-                </>
-              )}
-              {user.default_budget_inr !== null && (
-                <>
-                  <span>·</span>
-                  <span>Budget ₹{user.default_budget_inr}</span>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <SuggestionChips
-            mode="controls"
-            languageMode={languageMode}
-            onLanguageModeChange={handleLanguageModeChange}
-            fallbackMealSlotLabel={mealSlotLabel}
-          />
-
-          <button
-            type="button"
-            onClick={handleNewChat}
-            title="Start new chat"
-            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 transition-colors"
-          >
-            <PlusCircle className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">New</span>
-          </button>
-
-          <Link
-            href="/profile"
-            title="Profile & MCP token"
-            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 transition-colors"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Profile</span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Log out"
-            className="inline-flex items-center justify-center rounded-xl border border-stone-200 p-1.5 text-stone-500 hover:bg-rose-50 hover:text-rose-700 transition-colors"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-          </button>
-        </div>
+    <section className="chat">
+      <header>
+        <div className="brand"><Bowl/>Twiggy Genie</div>
+        <span className="location">{user.is_eval ? "Demo" : user.city}</span>
+        <nav>
+          <button title="Start new chat" disabled={isLoading || resetting} onClick={handleNewChat}><PlusCircle/> <span>New chat</span></button>
+          {user.is_eval && <button title="Reset demo" disabled={isLoading || resetting} onClick={resetDemo}><RotateCcw/> <span>Reset demo</span></button>}
+          <Link href="/profile" title="Profile"><Settings2/></Link>
+          <button onClick={handleLogout} title="Log out"><LogOut/></button>
+          <button className="cart-link" onClick={openCart}><ShoppingBag/> Cart {cartCount || ""}</button>
+        </nav>
       </header>
-
-      {/* Message Stream */}
-      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+      {resetError && <p role="alert">Couldn’t reset the demo. Try again in a minute.</p>}
+      <div className={messages.length ? "thread space-y-4" : "start"}>
         {messages.length === 0 ? (
-          <div className="mx-auto max-w-xl py-8 space-y-5">
-            <div className="space-y-2 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-600 border border-orange-200/70">
-                <Sparkles className="h-6 w-6" />
-              </div>
-              <h2 className="text-lg font-semibold text-stone-900">
-                Hey {user.name.split(" ")[0]}, what are you craving?
-              </h2>
-              <p className="text-xs text-stone-500">{mealSlotHint}</p>
-            </div>
-
+          <div className="welcome">
+            <h1>{languageMode === "hinglish" ? "Kya khaana hai?" : "What would you like to eat?"}</h1>
+            <p>{user.city} <b>·</b> <span className="capitalize">{user.diet}</span>
+              {user.allergens.length > 0 && <> <b>·</b> No {user.allergens.join(", ")}</>}
+              {user.default_budget_inr !== null && <> <b>·</b> Up to ₹{user.default_budget_inr.toLocaleString("en-IN")}</>}</p>
+            {composer}
             {memory.usual && memory.usual_prompt && (
               <div className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 flex items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -367,12 +361,13 @@ export function ChatPane({
               </div>
             )}
 
+            <h2>{languageMode === "hinglish" ? "Kuch ideas" : "Quick picks"}</h2>
             <SuggestionChips
               mode="chips"
               languageMode={languageMode}
               onLanguageModeChange={handleLanguageModeChange}
               fallbackMealSlotLabel={mealSlotLabel}
-              onSelectPrompt={(prompt) => void append({ role: "user", content: prompt })}
+              onSelectPrompt={(prompt) => { setInput(prompt); field.current?.focus(); }}
             />
           </div>
         ) : (
@@ -425,7 +420,7 @@ export function ChatPane({
                   ) : !isUser && isLastAssistant && isLoading ? (
                     <div className="inline-flex items-center gap-2 rounded-2xl border border-stone-200/70 bg-stone-100 px-4 py-2.5 text-xs text-stone-600">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-600" />
-                      <span>Genie is checking live menus &amp; guardrails...</span>
+                      <span>Checking the menu…</span>
                     </div>
                   ) : null}
                   {attachedOrder && (
@@ -451,7 +446,7 @@ export function ChatPane({
               {pendingTraces.length > 0 && <ToolCallTrace traces={pendingTraces} />}
               <div className="inline-flex items-center gap-2 rounded-2xl border border-stone-200/70 bg-stone-100 px-4 py-2.5 text-xs text-stone-600">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-600" />
-                <span>Genie is checking live menus &amp; guardrails...</span>
+                <span>Checking the menu…</span>
               </div>
             </div>
           </div>
@@ -466,41 +461,17 @@ export function ChatPane({
         <div ref={scrollEndRef} />
       </div>
 
-      {/* Composer */}
-      <form
-        onSubmit={handleSubmit}
-        className="border-t border-stone-200 bg-white px-4 py-3"
-      >
-        <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-stone-200 bg-stone-50 p-1.5 focus-within:border-orange-400 focus-within:ring-2 focus-within:ring-orange-100">
-          <input
-            type="text"
-            value={input}
-            onChange={handleInputChange}
-            placeholder={
-              languageMode === "hinglish"
-                ? "Batao kya mangwana hai... (e.g. 'spicy paneer under 350')"
-                : "Ask Genie to find dishes, edit your cart, or track an order..."
-            }
-            className="flex-1 bg-transparent px-3 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
-            disabled={isLoading}
-          />
-          <button
-            type="submit"
-            disabled={isLoading || !input.trim()}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50 transition-colors"
-          >
-            {isLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Send className="h-3.5 w-3.5" />
-            )}
-            Send
+      {checkout && !isLoading && (
+        <div className="flex justify-center px-4 py-2">
+          <button type="button" className="rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+            onClick={() => void append({ role: "user", content: checkout.step === 2 ? "I confirm the final order" : "Confirm" })}>
+            {checkout.highValue ? `Confirm ${checkout.step} of 2` : "Place order"} · ₹{(checkout.totalPaise / 100).toFixed(2)}
           </button>
         </div>
-        <p className="mt-1.5 text-center text-[10px] text-stone-400">
-          Diet, allergen, budget, and &gt;₹2,000 two-turn confirmations are enforced in server code.
-        </p>
-      </form>
+      )}
+      {messages.length > 0 && composer}
+      <footer><SuggestionChips mode="controls" languageMode={languageMode}
+        onLanguageModeChange={handleLanguageModeChange} fallbackMealSlotLabel={mealSlotLabel}/></footer>
     </section>
   );
 }

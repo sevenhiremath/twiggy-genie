@@ -15,6 +15,7 @@ import { OrderTrackerCard } from "./OrderTrackerCard";
 import type { TrackOrderData, ViewCartData } from "./types";
 
 interface CartPanelProps {
+  onCount: (value: number) => void;
   initialCart: ViewCartData;
   orders: TrackOrderData[];
   refreshSignal: number;
@@ -23,13 +24,14 @@ interface CartPanelProps {
 }
 
 export function CartPanel({
-  initialCart,
+  onCount, initialCart,
   orders,
   refreshSignal,
   onOrdersRefresh,
   onOrderUpdate,
 }: CartPanelProps) {
   const [cart, setCart] = useState<ViewCartData>(initialCart);
+  useEffect(() => onCount(cart.items.reduce((sum, item) => sum + item.quantity, 0)), [cart, onCount]);
   const [busyDishId, setBusyDishId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -138,14 +140,14 @@ export function CartPanel({
 
   return (
     <aside className="flex h-full flex-col gap-4 overflow-y-auto bg-stone-50 p-4 border-l border-stone-200">
-      {/* Live Cart Section */}
+      {/* Your cart Section */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-100">
           <div className="flex items-center gap-2">
             <ShoppingBag className="h-4 w-4 text-orange-600" />
             <h2 className="text-sm font-semibold text-stone-900">Live Cart</h2>
             <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
-              v{cart.cart_version}
+              {cart.items.reduce((sum, item) => sum + item.quantity, 0)}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -186,7 +188,7 @@ export function CartPanel({
               Your cart is empty
             </p>
             <p className="mt-1 text-[11px] text-stone-400">
-              Ask Genie to search dishes and build your order.
+              Pick something in chat to see it here.
             </p>
           </div>
         ) : (

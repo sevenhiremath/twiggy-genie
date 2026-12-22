@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useRef } from "react";
 import { CartPanel } from "./CartPanel";
 import { ChatPane } from "./ChatPane";
 import type { GenieWorkspaceProps, TrackOrderData } from "./types";
@@ -8,7 +8,8 @@ import type { GenieWorkspaceProps, TrackOrderData } from "./types";
 export function GenieWorkspace(props: GenieWorkspaceProps) {
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [orders, setOrders] = useState<TrackOrderData[]>(props.initialOrders);
-  const [mobileTab, setMobileTab] = useState<"chat" | "cart">("chat");
+  const drawer = useRef<HTMLDialogElement>(null);
+  const [count, setCount] = useState(0);
 
   const handleCartSync = useCallback(() => {
     setRefreshSignal((prev) => prev + 1);
@@ -73,37 +74,10 @@ export function GenieWorkspace(props: GenieWorkspaceProps) {
   }, [orders]);
 
   return (
-    <main className="flex h-screen w-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_380px] overflow-hidden bg-stone-50">
-      <div className="hidden max-lg:flex border-b border-stone-200 bg-white shrink-0">
-        <button
-          type="button"
-          onClick={() => setMobileTab("chat")}
-          className={`flex-1 py-2.5 text-xs font-semibold transition-colors ${
-            mobileTab === "chat"
-              ? "border-b-2 border-orange-600 text-orange-700"
-              : "text-stone-500"
-          }`}
-        >
-          Genie Chat
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileTab("cart")}
-          className={`flex-1 py-2.5 text-xs font-semibold transition-colors ${
-            mobileTab === "cart"
-              ? "border-b-2 border-orange-600 text-orange-700"
-              : "text-stone-500"
-          }`}
-        >
-          Cart &amp; Orders ({orders.filter((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED").length})
-        </button>
-      </div>
-      <div
-        className={`min-h-0 min-w-0 flex-1 lg:h-full overflow-hidden ${
-          mobileTab === "cart" ? "max-lg:hidden" : ""
-        }`}
-      >
+    <main className="workspace">
         <ChatPane
+          cartCount={count}
+          openCart={() => { drawer.current?.showModal(); handleCartSync(); void handleOrdersRefresh(); }}
           user={props.user}
           memory={props.memory}
           initialSessionId={props.initialSessionId}
@@ -116,20 +90,18 @@ export function GenieWorkspace(props: GenieWorkspaceProps) {
           onOrderMutation={(id) => void handleOrderMutation(id)}
           onOrderUpdate={handleOrderUpdate}
         />
-      </div>
-      <div
-        className={`min-h-0 min-w-0 flex-1 lg:h-full overflow-hidden ${
-          mobileTab === "chat" ? "max-lg:hidden" : ""
-        }`}
-      >
+      <dialog ref={drawer} className="drawer" aria-label="Cart and orders"
+        onClick={event => { if (event.target === drawer.current) drawer.current?.close(); }}>
+        <form method="dialog"><button>Close ×</button></form>
         <CartPanel
+          onCount={setCount}
           initialCart={props.initialCart}
           orders={orders}
           refreshSignal={refreshSignal}
           onOrdersRefresh={() => void handleOrdersRefresh()}
           onOrderUpdate={handleOrderUpdate}
         />
-      </div>
+      </dialog>
     </main>
   );
 }

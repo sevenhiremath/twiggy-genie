@@ -6,7 +6,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { getDb, getPool } from "@/db";
 import { chatMessages, chatSessions, orders, users } from "@/db/schema";
-import { FALLBACK_GROQ_MODEL, PRIMARY_GEMINI_MODEL, type ProviderTarget } from "@/lib/agent/model";
+import { receipt } from "@/lib/agent/receipt";
+import { PRIMARY_GEMINI_MODEL, type ProviderTarget } from "@/lib/agent/model";
 import { runGenieAgent } from "@/lib/agent/runner";
 import { createEvalUserAndToken, validateEvalTokenBody } from "@/lib/auth/eval-token";
 import { getUserByBearerToken, type AuthUser } from "@/lib/auth/session";
@@ -228,85 +229,35 @@ describe("Genie runner InMemoryTransport & 4 code-level gates", () => {
     expect((await viewCart(user)).empty).toBe(false);
   });
 
-  it("enforces >₹2,000 two-turn reconfirmation gate and non-retryable post-mutation failover", async () => {
+  it("enforces >₹2,000 two-step checkout without any model calls", async () => {
     const { user, sessionId } = await makeUser({ diet: "veg", city: "Pune", budget: null });
     // 10 x ₹228 Kadai Paneer = ₹2,280 + delivery + GST > ₹2,000
     await addToCart(user, { restaurant_id: "R041", dish_id: "D1003", quantity: 10 });
     const preview = await previewOrder(user);
     expect(preview.requires_extra_reconfirmation).toBe(true);
 
-    // Turn 1 affirmative: MUST be blocked with RECONFIRMATION_REQUIRED
+    // The first reply must only advance the server prompt.
     const t1 = new Date(Date.now() + 100);
     await addUserMessage(sessionId, "Yes, confirm", t1);
+    const common = { authUser: user, sessionId, languageMode: "en" as const,
+      providersOverride: [], historyMessages: [] };
     const res1 = await runGenieAgent({
-      authUser: user,
-      sessionId,
-      historyMessages: [{ role: "user", content: "Yes, confirm" }],
-      latestUserMessage: "Yes, confirm",
-      languageMode: "en",
-      currentTurnStartedAt: t1,
-      providersOverride: [
-        makeToolCallModel([
-          {
-            toolCall: {
-              toolCallId: "tc_hv1",
-              toolName: "place_order",
-              args: { confirmation_id: preview.confirmation_id, confirm_high_value: true },
-            },
-          },
-          { text: "Please confirm a second time since total exceeds ₹2,000." },
-        ]),
-      ],
+      ...common, latestUserMessage: "Yes, confirm", currentTurnStartedAt: t1,
+      pending: receipt(preview).checkout,
     });
-    expect(res1.toolTraces[0]?.ok).toBe(false);
-    expect(res1.toolTraces[0]?.error_code).toBe("RECONFIRMATION_REQUIRED");
     expect(res1.placedOrderId).toBeNull();
-
-    // Turn 2 affirmative: places order, then primary throws 503 -> fallback MUST NOT re-run tools!
+    expect(res1.toolTraces).toEqual([]);
+    expect(res1.checkout?.step).toBe(2);
+    expect(res1.assistantText).toContain("1 of 2");
     const t2 = new Date(Date.now() + 200);
     await addUserMessage(sessionId, "Yes, I confirm a second time", t2);
-    const fallbackModel: ProviderTarget = {
-      provider: "groq",
-      modelId: FALLBACK_GROQ_MODEL,
-      model: new MockLanguageModelV1({
-        doStream: async () => {
-          throw new Error("Fallback doStream must NOT be called after committed mutation");
-        },
-        doGenerate: async () => ({
-          text: "Your order has been placed safely.",
-          finishReason: "stop",
-          usage: { promptTokens: 50, completionTokens: 12 },
-          rawCall: { rawPrompt: null, rawSettings: {} },
-        }),
-      }),
-    };
-
     const res2 = await runGenieAgent({
-      authUser: user,
-      sessionId,
-      historyMessages: [{ role: "user", content: "Yes, I confirm a second time" }],
-      latestUserMessage: "Yes, I confirm a second time",
-      languageMode: "en",
-      currentTurnStartedAt: t2,
-      providersOverride: [
-        makeToolCallModel([
-          {
-            toolCall: {
-              toolCallId: "tc_hv2",
-              toolName: "place_order",
-              args: { confirmation_id: preview.confirmation_id, confirm_high_value: true },
-            },
-          },
-          { throwOnCall: new Error("503 Service Unavailable") },
-        ]),
-        fallbackModel,
-      ],
+      ...common, latestUserMessage: "Yes, I confirm a second time", currentTurnStartedAt: t2,
+      pending: res1.checkout,
     });
-
     expect(res2.placedOrderId).toMatch(/^ORD-/);
-    expect(res2.usage.failedOver).toBe(true);
-    expect(res2.assistantText).toContain("placed safely");
-    // Exactly 1 place_order call executed — never duplicated on failover!
+    expect(res2.usage.provider).toBe("server");
+    expect(res2.assistantText).toContain(res2.placedOrderId);
     expect(res2.toolTraces.filter((t) => t.tool_name === "place_order").length).toBe(1);
 
     const dbOrders = await getDb().select().from(orders).where(eq(orders.userId, user.id));

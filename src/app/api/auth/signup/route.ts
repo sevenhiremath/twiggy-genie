@@ -19,6 +19,8 @@ import {
 } from "@/lib/constants";
 import { DomainError, errorResponse, okResponse } from "@/lib/errors";
 
+import { requestLimit } from "@/lib/request-limit";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -34,6 +36,8 @@ const SignupSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const limited = await requestLimit(req, "signup", 10);
+  if (limited) return limited;
   let raw: unknown;
   try {
     raw = await req.json();

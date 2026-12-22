@@ -309,12 +309,6 @@ export function buildSuggestionChips(params: {
       category: "quick",
     },
     {
-      id: "cart",
-      label: isHinglish ? "Mera cart dikhao" : "Show my cart",
-      prompt: "Show me my cart",
-      category: "quick",
-    },
-    {
       id: "dessert",
       label: isHinglish ? "Kuch meetha" : "Something sweet",
       prompt: canSuggestDessert
@@ -324,6 +318,12 @@ export function buildSuggestionChips(params: {
         : isHinglish
           ? `Kuch halka ${dietWord}under ${maxChipBudget} suggest karo`
           : `Find something light ${dietWord}under ₹${maxChipBudget}`,
+      category: "quick",
+    },
+    {
+      id: "cart",
+      label: isHinglish ? "Mera cart dikhao" : "Show my cart",
+      prompt: "Show me my cart",
       category: "quick",
     },
   ];
@@ -416,9 +416,8 @@ export function buildAgentContextSummary(
 
   const lines: string[] = [
     "USER PROFILE (authoritative — enforced in code on every tool call):",
-    `- Name: ${authUser.name}`,
     `- City: ${authUser.city}`,
-    `- Default Delivery Address: ${authUser.address}`,
+    "- Omit delivery_address to use the saved address. The server displays it at checkout.",
     `- Diet: ${authUser.diet}`,
     `- Allergens: ${allergensText}`,
     `- Default Budget: ${budgetText}`,

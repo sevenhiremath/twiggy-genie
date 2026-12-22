@@ -429,6 +429,11 @@ export async function addToCart(
       authUser.defaultBudgetPaise === null ||
       state.pricingPaise.grandTotalPaise <= authUser.defaultBudgetPaise;
 
+    if (authUser.chatBudgetPaise !== undefined &&
+        state.pricingPaise.grandTotalPaise > authUser.chatBudgetPaise) {
+      // Throw inside the transaction so even a restaurant swap is rolled back.
+      throw new DomainError("BUDGET_EXCEEDED", "The full cart exceeds the requested spending limit.");
+    }
     const warnings: string[] = [];
     if (!withinBudget && budgetInr !== null) {
       warnings.push(

@@ -136,7 +136,7 @@ export function validateEvalTokenBody(rawBody: unknown): NormalizedEvalProfile {
   };
 }
 
-async function purgeStaleEvalUsersNonFatal(): Promise<void> {
+export async function purgeStaleEvalUsersNonFatal(): Promise<void> {
   try {
     await getDb().execute(sql`
       DELETE FROM users

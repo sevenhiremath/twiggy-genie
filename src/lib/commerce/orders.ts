@@ -15,7 +15,7 @@ const CANCELLABLE_STATUSES = new Set<OrderStatus>(["PLACED", "ACCEPTED", "PREPAR
 export type OrderRow = typeof orders.$inferSelect;
 
 export function materializeOrderStatus(order: OrderRow, now: Date = new Date()): OrderStatus {
-  if (order.status === "CANCELLED") {
+  if (order.status === "CANCELLED" || order.cancelledAt) {
     return "CANCELLED";
   }
   const nowMs = now.getTime();
@@ -109,18 +109,8 @@ export async function listOrders(authUser: AuthUser): Promise<TrackOrderData[]> 
   );
 
   const now = new Date();
-  const out: TrackOrderData[] = [];
-  for (const row of rows) {
-    const effective = materializeOrderStatus(row, now);
-    if (effective !== row.status && row.status !== "CANCELLED") {
-      await getDb()
-        .update(orders)
-        .set({ status: effective })
-        .where(and(eq(orders.id, row.id), eq(orders.userId, authUser.id)));
-    }
-    out.push(serializeTrackedOrder(row, effective, now));
-  }
-  return out;
+  // A read must never overwrite cancellation or regress a concurrent status.
+  return rows.map((row) => serializeTrackedOrder(row, materializeOrderStatus(row, now), now));
 }
 
 export async function trackOrder(
@@ -146,12 +136,6 @@ export async function trackOrder(
 
   const now = new Date();
   const effective = materializeOrderStatus(row, now);
-  if (effective !== row.status && row.status !== "CANCELLED") {
-    await getDb()
-      .update(orders)
-      .set({ status: effective })
-      .where(and(eq(orders.id, row.id), eq(orders.userId, authUser.id)));
-  }
   return serializeTrackedOrder(row, effective, now);
 }
 
@@ -196,6 +180,7 @@ export async function cancelOrder(
     const effective = materializeOrderStatus(
       {
         status: locked.status,
+        cancelledAt: locked.cancelled_at,
         deliveredAt: new Date(locked.delivered_at),
         outForDeliveryAt: new Date(locked.out_for_delivery_at),
         preparingAt: new Date(locked.preparing_at),

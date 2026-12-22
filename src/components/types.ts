@@ -5,6 +5,7 @@ import type { PreferenceMemory } from "@/lib/commerce/memory";
 import type { TrackOrderData, ViewCartData } from "@/lib/mcp/schemas";
 
 export interface InitialChatMessage {
+  checkout?: import("@/db/schema").CheckoutPrompt | null;
   id: string;
   role: "user" | "assistant";
   content: string;

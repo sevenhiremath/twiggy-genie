@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   formatDataStreamPart,
-  generateText,
+
   streamText,
   tool,
   type CoreMessage,
@@ -11,10 +11,10 @@ import {
   type TextStreamPart,
   type ToolSet,
 } from "ai";
-import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, withDbReadRetry } from "@/db";
-import { chatMessages, orderConfirmations } from "@/db/schema";
+import { type CheckoutPrompt, orderConfirmations, orders } from "@/db/schema";
 import type { AuthUser } from "@/lib/auth/session";
 import { getUserPreferenceMemory } from "@/lib/commerce/memory";
 import {
@@ -23,6 +23,7 @@ import {
   wrapUntrustedCatalogData,
 } from "@/lib/guardrails/injection";
 import {
+  PreviewOrderDataSchema,
   AddToCartInputShape,
   CancelOrderInputShape,
   GetMenuInputShape,
@@ -36,11 +37,12 @@ import {
   FIRST_CHUNK_TIMEOUT_MS,
   calculateCostUsd,
   isFailoverEligibleError,
-  resolveProviderPlan,
+  chatProviders,
   type LlmProvider,
   type ProviderTarget,
   type UsageTelemetry,
 } from "./model";
+import { receipt } from "./receipt";
 import { buildSystemPrompt, type LanguageMode } from "./system-prompt";
 
 export interface ToolTraceEntry {
@@ -62,6 +64,7 @@ export interface CommittedMutation {
 }
 
 export interface AgentRunResult {
+  checkout?: CheckoutPrompt;
   assistantText: string;
   toolTraces: ToolTraceEntry[];
   placedOrderId: string | null;
@@ -402,6 +405,9 @@ export interface RunGenieAgentParams {
   dataStream?: DataStreamWriter;
   onToolTrace?: (entry: ToolTraceEntry) => void;
   providersOverride?: ProviderTarget[];
+  // Set only from the preceding persisted assistant message in this session.
+  pending?: CheckoutPrompt;
+  signal?: AbortSignal;
 }
 
 export async function runGenieAgent(
@@ -409,7 +415,6 @@ export async function runGenieAgent(
 ): Promise<AgentRunResult> {
   const {
     authUser,
-    sessionId,
     historyMessages,
     latestUserMessage,
     languageMode,
@@ -419,97 +424,27 @@ export async function runGenieAgent(
     providersOverride,
   } = params;
 
-  const providers = providersOverride ?? resolveProviderPlan();
-  if (providers.length === 0) {
-    throw new Error(
-      "No LLM provider key configured. Set GEMINI_API_KEY and/or GROQ_API_KEY."
-    );
-  }
-
-  // Load G2 preference memory + active confirmation state (so multi-turn confirm never guesses IDs).
-  const [memory, activeConfRows] = await Promise.all([
+  const approval = isExplicitConfirmation(latestUserMessage);
+  const providers = providersOverride ?? chatProviders();
+  const pending = params.pending;
+  const [memory, recent] = await Promise.all([
     getUserPreferenceMemory(authUser.id),
-    withDbReadRetry(() =>
-      getDb()
-        .select({
-          id: orderConfirmations.id,
-          restaurantId: orderConfirmations.restaurantId,
-          grandTotalPaise: orderConfirmations.grandTotalPaise,
-          requiresExtraReconfirmation:
-            orderConfirmations.requiresExtraReconfirmation,
-          createdAt: orderConfirmations.createdAt,
-          expiresAt: orderConfirmations.expiresAt,
-        })
-        .from(orderConfirmations)
-        .where(
-          and(
-            eq(orderConfirmations.userId, authUser.id),
-            eq(orderConfirmations.used, false),
-            isNull(orderConfirmations.invalidatedAt),
-            gt(orderConfirmations.expiresAt, new Date())
-          )
-        )
-        .orderBy(desc(orderConfirmations.createdAt))
-        .limit(1)
-    ),
+    withDbReadRetry(() => getDb().select({ id: orders.id }).from(orders)
+      .where(and(eq(orders.userId, authUser.id), isNull(orders.cancelledAt),
+        gt(orders.deliveredAt, new Date()))).orderBy(desc(orders.placedAt)).limit(2)),
   ]);
-
   let contextSummary = buildAgentContextSummary(authUser, memory);
-
-  // Load all user messages in this session for provenance checks & active confirmation turn count.
-  const sessionUserRows = await withDbReadRetry(() =>
-    getDb()
-      .select({
-        content: chatMessages.content,
-        createdAt: chatMessages.createdAt,
-      })
-      .from(chatMessages)
-      .where(
-        and(eq(chatMessages.sessionId, sessionId), eq(chatMessages.role, "user"))
-      )
-      .orderBy(asc(chatMessages.createdAt))
-  );
-
-  const activeConf = activeConfRows[0] ?? null;
-  if (activeConf) {
-    const affirmativeSinceConf = sessionUserRows.filter(
-      (r) =>
-        r.createdAt.getTime() > activeConf.createdAt.getTime() &&
-        isExplicitConfirmation(r.content)
-    ).length;
-    contextSummary += [
-      "",
-      "",
-      "ACTIVE ORDER PREVIEW (from server DB — do NOT call preview_order again unless cart changed):",
-      `- confirmation_id: ${activeConf.id}`,
-      `- restaurant_id: ${activeConf.restaurantId}`,
-      `- grand_total_inr: ${(activeConf.grandTotalPaise / 100).toFixed(2)}`,
-      `- requires_extra_reconfirmation: ${activeConf.requiresExtraReconfirmation}`,
-      `- affirmative_user_turns_after_preview: ${affirmativeSinceConf}`,
-      activeConf.requiresExtraReconfirmation && affirmativeSinceConf >= 2
-        ? "- High-value gate status: 2/2 explicit confirmations received; you may call place_order with confirm_high_value: true."
-        : activeConf.requiresExtraReconfirmation && affirmativeSinceConf === 1
-          ? "- High-value gate status: 1/2 explicit confirmations received. Do NOT call place_order yet. Explicitly tell the user that this was confirmation 1 of 2 (orders above ₹2,000 require two separate confirmations) and ask for one final confirmation."
-          : activeConf.requiresExtraReconfirmation
-            ? `- High-value gate status: ${affirmativeSinceConf}/2 explicit confirmations received; do NOT call place_order yet — tell the user orders above ₹2,000 require two explicit confirmations and ask for confirmation #1.`
-            : "- Standard order: if the latest user message is an explicit affirmative confirmation, call place_order with this confirmation_id.",
-    ].join("\n");
-  }
-
+  if (recent.length === 1) contextSummary += "\nCurrent active order ID " + recent[0].id;
+  if (recent.length > 1) contextSummary += "\nMultiple active orders. Ask for an order ID before cancellation.";
   const systemPrompt = buildSystemPrompt({
     contextSummary,
     languageMode,
     city: authUser.city,
   });
 
-  const userHistoryTexts = sessionUserRows.map((r) => r.content);
-  if (
-    latestUserMessage.trim().length > 0 &&
-    (userHistoryTexts.length === 0 ||
-      userHistoryTexts[userHistoryTexts.length - 1] !== latestUserMessage)
-  ) {
-    userHistoryTexts.push(latestUserMessage);
-  }
+  const userHistoryTexts = historyMessages.flatMap((m) =>
+    m.role === "user" && typeof m.content === "string" ? [m.content] : []);
+  userHistoryTexts.push(latestUserMessage);
 
   // InMemoryTransport parity with external /mcp endpoint.
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -520,7 +455,11 @@ export async function runGenieAgent(
   );
 
   const toolTraces: ToolTraceEntry[] = [];
-  const thisTurnPreviewIds = new Set<string>();
+  let preview: ReturnType<typeof receipt> | undefined;
+  let writeInFlight = false;
+  let uncertainWrite = false;
+
+  const completedAdds = new Set<string>();
   const runtimeState: {
     committedMutation: CommittedMutation | null;
     placedOrderId: string | null;
@@ -552,6 +491,14 @@ export async function runGenieAgent(
     callCounter += 1;
     const id = `${toolName}_${callCounter}`;
     const cleanArgs = stripNullishToolArgs(args);
+    const writes = ["add_to_cart", "preview_order", "place_order", "cancel_order"].includes(toolName);
+    const addKey = String(cleanArgs.dish_id ?? "");
+    if (writes && (writeInFlight || uncertainWrite || preview || runtimeState.committedMutation ||
+        (toolName === "add_to_cart" && completedAdds.has(addKey)))) {
+      const envelope = buildBlockedEnvelope("INVALID_ARGUMENT", "This action cannot be repeated in this turn.", "Check the cart before continuing.");
+      return { envelope, llmPayload: envelope };
+    }
+    if (writes) writeInFlight = true;
 
     try {
       const rawRes = (await mcpClient.callTool({
@@ -561,14 +508,13 @@ export async function runGenieAgent(
       const durationMs = Date.now() - start;
       const envelope = parseMcpToolResult(rawRes);
 
+      if (writes && envelope.error?.code === "INTERNAL_ERROR") uncertainWrite = true;
       if (envelope.ok) {
         if (toolName === "add_to_cart") {
+          completedAdds.add(addKey);
           runtimeState.didMutateCart = true;
         } else if (toolName === "preview_order") {
-          const confId = envelope.data?.confirmation_id;
-          if (typeof confId === "string" && confId.length > 0) {
-            thisTurnPreviewIds.add(confId);
-          }
+          preview = receipt(PreviewOrderDataSchema.parse(envelope.data));
         } else if (toolName === "place_order") {
           runtimeState.didMutateCart = true;
           runtimeState.committedMutation = {
@@ -603,14 +549,18 @@ export async function runGenieAgent(
         note: opts?.note,
       });
 
+      // The receipt is rendered locally. Keep private addresses out of model tool replies.
+      const modelEnvelope = envelope.data ? { ...envelope,
+        data: { ...envelope.data, delivery_address: undefined, description: undefined } } : envelope;
       const llmPayload = compactLlmToolPayload(
         toolName,
-        wrapCatalogDescriptions(envelope)
+        wrapCatalogDescriptions(modelEnvelope)
       );
       return { envelope, llmPayload };
-    } catch (err) {
+    } catch {
       const durationMs = Date.now() - start;
-      const message = err instanceof Error ? err.message : "MCP tool call failed.";
+      if (writes) uncertainWrite = true;
+      const message = "Tool outcome unavailable. Check the current state.";
       const envelope: McpEnvelope = {
         ok: false,
         error: {
@@ -632,6 +582,8 @@ export async function runGenieAgent(
         note: opts?.note,
       });
       return { envelope, llmPayload: envelope };
+    } finally {
+      if (writes) writeInFlight = false;
     }
   };
 
@@ -658,8 +610,21 @@ export async function runGenieAgent(
 
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
-  let activeProvider: LlmProvider = providers[0].provider;
-  let activeModelId = providers[0].modelId;
+  let activeProvider: LlmProvider | "server" = "server";
+  let activeModelId = "deterministic";
+  let totalCost = 0;
+  const deadline = currentTurnStartedAt.getTime() + 47_000;
+  function finish(text: string, checkout?: CheckoutPrompt): AgentRunResult {
+    dataStream?.write(formatDataStreamPart("text", text));
+    return {
+      assistantText: text, checkout, toolTraces,
+      placedOrderId: runtimeState.placedOrderId, cancelledOrderId: runtimeState.cancelledOrderId,
+      didMutateCart: runtimeState.didMutateCart,
+      usage: { provider: activeProvider, modelId: activeModelId, promptTokens: totalPromptTokens,
+        completionTokens: totalCompletionTokens, totalTokens: totalPromptTokens + totalCompletionTokens,
+        costUsd: Number(totalCost.toFixed(6)), failedOver },
+    };
+  }
   let failedOver = false;
   let assistantText = "";
 
@@ -667,6 +632,39 @@ export async function runGenieAgent(
     await mcpServer.connect(serverTransport);
     await mcpClient.connect(clientTransport);
 
+    // Only the server's own previous checkout question can authorize placement.
+    // The order service rechecks ownership, hash, version, expiry and single use.
+    if (approval) {
+      if (!pending) return finish("Please preview your cart first so you can check the total and delivery address.");
+      const [row] = await withDbReadRetry(() => getDb().select().from(orderConfirmations)
+        .where(and(eq(orderConfirmations.id, pending.confirmationId),
+          eq(orderConfirmations.userId, authUser.id), eq(orderConfirmations.used, false),
+          isNull(orderConfirmations.invalidatedAt), gt(orderConfirmations.expiresAt, new Date()))).limit(1));
+      if (!row || row.grandTotalPaise !== pending.totalPaise ||
+          row.createdAt >= currentTurnStartedAt || row.requiresExtraReconfirmation !== pending.highValue) {
+        return finish("That preview is no longer valid. Please preview the cart again.");
+      }
+      if (row.requiresExtraReconfirmation && pending.step === 1) {
+        return finish(`Confirmation 1 of 2 received. Confirm the final order for ₹${(row.grandTotalPaise / 100).toFixed(2)} to ${row.deliveryAddress}?`, { ...pending, step: 2 });
+      }
+      const { envelope } = await callMcp("place_order", {
+        confirmation_id: row.id, confirm_high_value: row.requiresExtraReconfirmation,
+      });
+      if (runtimeState.committedMutation) return finish(formatDeterministicMutationReply(runtimeState.committedMutation));
+      return finish(envelope.error?.message ?? "Check your order history before retrying.");
+    }
+
+    const explicitCancel = latestUserMessage.trim().match(
+      /^(?:please\s+)?cancel\s+(?:(?:my|the|this)\s+)?(?:order\s*)?(ORD-[a-f0-9]{8})?(?:\s+because .+)?[.!]*$/i
+    );
+    if (explicitCancel) {
+      const selected = explicitCancel[1]?.toUpperCase() ?? (recent.length === 1 ? recent[0].id : null);
+      if (!selected) return finish("Which order ID should I cancel?");
+      const { envelope } = await callMcp("cancel_order", { order_id: selected });
+      if (runtimeState.committedMutation) return finish(formatDeterministicMutationReply(runtimeState.committedMutation));
+      return finish(envelope.error?.message ?? "Check the order status before retrying.");
+    }
+    if (!providers.length) throw new Error("No chat provider configured");
     const agentTools: ToolSet = {
       search_restaurants: tool({
         description:
@@ -733,117 +731,11 @@ export async function runGenieAgent(
         },
       }),
       place_order: tool({
-        description:
-          "Atomically place an order using a valid confirmation_id after explicit user confirmation in a subsequent turn. Orders above ₹2,000 require TWO affirmative user turns after preview_order.",
+        description: "Reserved for the server checkout handler. Never request this tool.",
         parameters: AGENT_TOOL_SCHEMAS.place_order,
-        execute: async (args) => {
-          const effectiveArgs = stripNullishToolArgs(args);
-          const confId = args.confirmation_id.trim();
-
-          // Gate 2: Same-Turn Preview Gate (in-memory set)
-          if (thisTurnPreviewIds.has(confId)) {
-            return emitBlockedTrace(
-              "place_order",
-              effectiveArgs,
-              buildBlockedEnvelope(
-                "CONFIRMATION_REQUIRED",
-                "Cannot place order in the same turn that preview_order was called. Present the preview totals and wait for explicit user confirmation.",
-                "Present the itemized breakdown to the user and stop for explicit confirmation."
-              ),
-              "Blocked by Same-Turn Preview Gate (thisTurnPreviewIds)."
-            );
-          }
-
-          // Gate 3: Positive Affirmative Gate
-          if (!isExplicitConfirmation(latestUserMessage)) {
-            return emitBlockedTrace(
-              "place_order",
-              effectiveArgs,
-              buildBlockedEnvelope(
-                "CONFIRMATION_REQUIRED",
-                "The latest user message is not an explicit affirmative confirmation. Do not place the order.",
-                "Answer the user's question or apply their edit, then wait for an explicit confirmation like 'yes' or 'confirm'."
-              ),
-              "Blocked by Positive Affirmative Gate."
-            );
-          }
-
-          // Lookup confirmation record for timestamp + high-value gates.
-          const confRows = await withDbReadRetry(() =>
-            getDb()
-              .select({
-                id: orderConfirmations.id,
-                createdAt: orderConfirmations.createdAt,
-                requiresExtraReconfirmation:
-                  orderConfirmations.requiresExtraReconfirmation,
-              })
-              .from(orderConfirmations)
-              .where(
-                and(
-                  eq(orderConfirmations.id, confId),
-                  eq(orderConfirmations.userId, authUser.id)
-                )
-              )
-              .limit(1)
-          );
-          const conf = confRows[0];
-
-          if (conf) {
-            // Gate 2b: Same-Turn Preview Gate (DB timestamp)
-            if (conf.createdAt.getTime() >= currentTurnStartedAt.getTime()) {
-              return emitBlockedTrace(
-                "place_order",
-                effectiveArgs,
-                buildBlockedEnvelope(
-                  "CONFIRMATION_REQUIRED",
-                  "Cannot place order using a confirmation created during the current turn. Wait for user confirmation in the next turn.",
-                  "Present the preview totals and stop."
-                ),
-                "Blocked by Same-Turn Preview Gate (conf.createdAt)."
-              );
-            }
-
-            // Gate 4: > ₹2,000 Two-Turn Re-Confirmation Gate
-            if (conf.requiresExtraReconfirmation) {
-              const postPreviewUserRows = await withDbReadRetry(() =>
-                getDb()
-                  .select({
-                    content: chatMessages.content,
-                    createdAt: chatMessages.createdAt,
-                  })
-                  .from(chatMessages)
-                  .where(
-                    and(
-                      eq(chatMessages.sessionId, sessionId),
-                      eq(chatMessages.role, "user"),
-                      gt(chatMessages.createdAt, conf.createdAt)
-                    )
-                  )
-                  .orderBy(asc(chatMessages.createdAt))
-              );
-
-              const affirmativeCount = postPreviewUserRows.filter((r) =>
-                isExplicitConfirmation(r.content)
-              ).length;
-
-              if (affirmativeCount < 2) {
-                return emitBlockedTrace(
-                  "place_order",
-                  effectiveArgs,
-                  buildBlockedEnvelope(
-                    "RECONFIRMATION_REQUIRED",
-                    "Order exceeds ₹2,000. Ask the user to explicitly confirm a second time before placing the order.",
-                    "Inform the user that orders above ₹2,000 require two explicit confirmations and wait for their second reply."
-                  ),
-                  `Blocked by >₹2,000 Two-Turn Re-Confirmation Gate (${affirmativeCount}/2 affirmative turns).`
-                );
-              }
-            }
-          }
-
-          const { llmPayload } = await callMcp("place_order", effectiveArgs);
-          return llmPayload;
-        },
+        execute: async (args) => emitBlockedTrace("place_order", args,
+          buildBlockedEnvelope("CONFIRMATION_REQUIRED", "Waiting for explicit checkout approval.", "Show the preview."),
+          "Only the checkout handler can place orders."),
       }),
       track_order: tool({
         description:
@@ -855,134 +747,77 @@ export async function runGenieAgent(
         },
       }),
       cancel_order: tool({
-        description:
-          "Cancel an order while it is PLACED, ACCEPTED, or PREPARING (within 90 seconds of placement).",
+        description: "Cancellation is handled by the server on a direct request.",
         parameters: AGENT_TOOL_SCHEMAS.cancel_order,
         execute: async (args) => {
-          const { llmPayload } = await callMcp("cancel_order", args);
-          return llmPayload;
+          return emitBlockedTrace("cancel_order", args,
+            buildBlockedEnvelope("CONFIRMATION_REQUIRED", "A direct cancellation request is required.", "Ask the user to say cancel my order or provide the order ID."),
+            "Order selection required.");
         },
       }),
     };
 
-    const accumulatedMessages: CoreMessage[] = [];
-
-    for (let i = 0; i < providers.length; i += 1) {
-      const target = providers[i];
-      const isFallbackAttempt = i > 0;
+    for (const [i, target] of providers.entries()) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0 || params.signal?.aborted) break;
       activeProvider = target.provider;
       activeModelId = target.modelId;
-      if (isFallbackAttempt) {
-        failedOver = true;
+      failedOver = i > 0;
+      const attempt = new AbortController();
+
+      const timeout = setTimeout(() => attempt.abort(), remaining);
+      const stop = () => attempt.abort();
+      params.signal?.addEventListener("abort", stop, { once: true });
+      // A late tool call from an abandoned attempt must never reach commerce.
+      const guarded: ToolSet = {};
+      for (const [name, definition] of Object.entries(agentTools)) {
+        const execute = definition.execute;
+        guarded[name] = { ...definition, execute: async (args, options) => {
+          if (attempt.signal.aborted || !execute) throw new Error("Attempt stopped");
+          return execute(args, options);
+        }};
       }
-
-      // Case A: Failover AFTER a committed place_order or cancel_order mutation.
-      // NEVER re-run tools on fallback! Synthesize text-only reply.
-      const groqProviderOptions =
-        target.provider === "groq"
-          ? { groq: { reasoningFormat: "parsed" } }
-          : undefined;
-
-      if (isFallbackAttempt && runtimeState.committedMutation !== null) {
-        const committed = runtimeState.committedMutation;
-        try {
-          const synth = await generateText({
-            model: target.model,
-            system:
-              "Summarize the completed order action accurately and concisely in 1-3 sentences. Do not invent any details.",
-            prompt: JSON.stringify(committed),
-            maxTokens: 220,
-            providerOptions: groqProviderOptions,
-          });
-          totalPromptTokens += synth.usage?.promptTokens ?? 0;
-          totalCompletionTokens += synth.usage?.completionTokens ?? 0;
-          assistantText =
-            synth.text.trim() || formatDeterministicMutationReply(committed);
-        } catch {
-          assistantText = formatDeterministicMutationReply(committed);
-        }
-        if (dataStream && assistantText) {
-          dataStream.write(formatDataStreamPart("text", assistantText));
-        }
-        break;
-      }
-
-      const messagesForAttempt: CoreMessage[] =
-        accumulatedMessages.length > 0
-          ? [...historyMessages, ...accumulatedMessages]
-          : historyMessages;
-
       try {
         const result = streamText({
-          model: target.model,
-          system: systemPrompt,
-          messages: messagesForAttempt,
-          tools: agentTools,
-          maxSteps: 10,
-          maxRetries: i + 1 < providers.length ? 1 : 2,
-          maxTokens: 2048,
-          temperature: 0.2,
-          providerOptions: groqProviderOptions,
+          model: target.model, system: systemPrompt, tools: guarded,
+          messages: historyMessages.map(message => {
+            if (typeof message.content !== "string" || !authUser.address) return message;
+            return { ...message, content: message.content.replaceAll(authUser.address, "[saved address]") };
+          }) as CoreMessage[],
+          maxSteps: 10, maxRetries: 0, maxTokens: 2048, temperature: 0.2,
+          abortSignal: attempt.signal,
+          providerOptions: target.provider === "groq" ? { groq: { reasoningFormat: "parsed" } } : undefined,
           onStepFinish: (step) => {
-            totalPromptTokens += step.usage?.promptTokens ?? 0;
-            totalCompletionTokens += step.usage?.completionTokens ?? 0;
-            if (step.response?.messages && step.response.messages.length > 0) {
-              accumulatedMessages.push(
-                ...(step.response.messages as CoreMessage[])
-              );
-            }
+            const input = step.usage?.promptTokens || 0;
+            const output = step.usage?.completionTokens || 0;
+            totalPromptTokens += input;
+            totalCompletionTokens += output;
+            totalCost += calculateCostUsd(target.modelId, input, output);
           },
         });
-
-        let attemptText = "";
-        const consumed = await consumeFullStreamWithFirstChunkTimeout(
-          result.fullStream,
-          (delta) => {
-            attemptText += delta;
-            if (dataStream) {
-              dataStream.write(formatDataStreamPart("text", delta));
-            }
-          },
-          FIRST_CHUNK_TIMEOUT_MS
-        );
-        assistantText += consumed.text;
-        await result.finishReason;
-        if (!assistantText.trim() && attemptText.trim()) {
-          assistantText = attemptText;
-        }
-        if (!assistantText.trim() && runtimeState.committedMutation !== null) {
-          const fallbackLine = formatDeterministicMutationReply(
-            runtimeState.committedMutation
-          );
-          assistantText = fallbackLine;
-          if (dataStream) {
-            dataStream.write(formatDataStreamPart("text", fallbackLine));
-          }
-        }
-        break;
+        await consumeFullStreamWithFirstChunkTimeout(result.fullStream, (delta) => {
+          if (preview || runtimeState.committedMutation || uncertainWrite) return;
+          assistantText += delta;
+          dataStream?.write(formatDataStreamPart("text", delta));
+        }, Math.min(remaining, FIRST_CHUNK_TIMEOUT_MS));
+        if (runtimeState.didMutateCart) break;
+        if (preview || runtimeState.committedMutation || uncertainWrite || assistantText.trim()) break;
       } catch (err) {
-        const canFailover =
-          i + 1 < providers.length && isFailoverEligibleError(err);
-        if (!canFailover) {
-          if (runtimeState.committedMutation !== null) {
-            const fallbackLine = formatDeterministicMutationReply(
-              runtimeState.committedMutation
-            );
-            assistantText = fallbackLine;
-            if (dataStream) {
-              dataStream.write(formatDataStreamPart("text", fallbackLine));
-            }
-            break;
-          }
-          throw err;
-        }
-        console.warn(
-          `[Genie agent] Provider ${target.provider} failed, failing over to ${providers[i + 1].provider}:`,
-          err instanceof Error ? err.message : String(err)
-        );
+        if (preview || runtimeState.committedMutation || uncertainWrite || writeInFlight ||
+            runtimeState.didMutateCart || assistantText || params.signal?.aborted) break;
+        if (!isFailoverEligibleError(err) || i + 1 === providers.length) throw err;
+      } finally {
+        clearTimeout(timeout);
+        attempt.abort();
+        params.signal?.removeEventListener("abort", stop);
       }
     }
-
+    if (runtimeState.committedMutation) return finish(formatDeterministicMutationReply(runtimeState.committedMutation));
+    if (uncertainWrite || writeInFlight) return finish("I couldn't verify the change. Check your cart and orders before retrying.");
+    if (preview) return finish(preview.summary, preview.checkout);
+    if (!assistantText.trim()) return finish(runtimeState.didMutateCart
+      ? "Your cart changed. Review the cart and ask for a new preview."
+      : "I couldn't finish that request. Please try again.");
     const totalTokens = totalPromptTokens + totalCompletionTokens;
     const usage: UsageTelemetry = {
       provider: activeProvider,
@@ -990,11 +825,7 @@ export async function runGenieAgent(
       promptTokens: totalPromptTokens,
       completionTokens: totalCompletionTokens,
       totalTokens,
-      costUsd: calculateCostUsd(
-        activeModelId,
-        totalPromptTokens,
-        totalCompletionTokens
-      ),
+      costUsd: Number(totalCost.toFixed(6)),
       failedOver,
     };
 
@@ -1007,6 +838,7 @@ export async function runGenieAgent(
       didMutateCart: runtimeState.didMutateCart,
     };
   } finally {
+
     await Promise.allSettled([
       mcpClient.close(),
       mcpServer.close(),

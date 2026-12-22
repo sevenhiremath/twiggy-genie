@@ -1,3 +1,5 @@
+import { createDemo } from "@/lib/auth/demo";
+import { DEMO_USER_EMAIL } from "@/lib/constants";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, withDbReadRetry } from "@/db";
@@ -10,6 +12,8 @@ import {
 } from "@/lib/auth/session";
 import { DomainError, errorResponse, okResponse } from "@/lib/errors";
 
+import { requestLimit } from "@/lib/request-limit";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -19,6 +23,8 @@ const LoginSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const limited = await requestLimit(req, "login", 20);
+  if (limited) return limited;
   let raw: unknown;
   try {
     raw = await req.json();
@@ -43,8 +49,9 @@ export async function POST(req: Request) {
       throw new DomainError("UNAUTHORIZED", "Invalid email or password.");
     }
 
-    const jwt = await signSessionJwt(user.id);
-    const res = okResponse({ user: serializeUser(user) }, 200, {
+    const account = email === DEMO_USER_EMAIL ? await createDemo() : user;
+    const jwt = await signSessionJwt(account.id, account.isEval ? 86400 : undefined);
+    const res = okResponse({ user: serializeUser(account) }, 200, {
       "Cache-Control": "no-store",
     });
     setSessionCookie(res, jwt);

@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb, withDbReadRetry } from "@/db";
 import { chatMessages, chatSessions } from "@/db/schema";
 import { AuthForm } from "@/components/AuthForm";
@@ -18,18 +18,8 @@ export default async function HomePage() {
 
   if (!user) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-orange-50/60 via-stone-50 to-stone-100 px-4 py-12">
-        <AuthForm />
-        <p className="mt-6 text-center text-xs text-stone-500">
-          Stateless MCP endpoint live at{" "}
-          <code className="rounded bg-stone-200/70 px-1.5 py-0.5 font-mono text-[11px] text-stone-700">
-            /mcp
-          </code>{" "}
-          · Health check at{" "}
-          <a href="/api/health" className="font-medium text-orange-700 underline underline-offset-2">
-            /api/health
-          </a>
-        </p>
+      <main className="entry">
+      <AuthForm />
       </main>
     );
   }
@@ -38,7 +28,7 @@ export default async function HomePage() {
     viewCart(user),
     listOrders(user),
     getUserPreferenceMemory(user.id),
-    withDbReadRetry(() =>
+    user.isEval ? [] : withDbReadRetry(() =>
       getDb()
         .select()
         .from(chatSessions)
@@ -65,13 +55,13 @@ export default async function HomePage() {
         .select()
         .from(chatMessages)
         .where(eq(chatMessages.sessionId, latestSession.id))
-        .orderBy(asc(chatMessages.createdAt))
+        .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
         .limit(60)
     );
-    initialMessages = rows
+    initialMessages = rows.reverse()
       .filter((r) => r.role === "user" || r.role === "assistant")
       .map((r) => ({
-        id: r.id,
+        id: r.id, checkout: r.checkout,
         role: r.role as "user" | "assistant",
         content: r.content,
         tool_calls: Array.isArray(r.toolCalls)

@@ -229,6 +229,8 @@ export const orders = pgTable(
   ]
 );
 
+export interface OrderLimits { diet?: DietType; allergens?: string[]; budget?: number }
+
 export const chatSessions = pgTable(
   "chat_sessions",
   {
@@ -237,12 +239,26 @@ export const chatSessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     title: text("title").notNull().default("New Order"),
+    orderLimits: jsonb("order_limits").$type<OrderLimits>(),
     languageMode: text("language_mode").notNull().default("auto"), // "auto" | "en" | "hinglish"
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("chat_sessions_user_idx").on(t.userId, t.updatedAt)]
 );
+
+export interface CheckoutPrompt {
+  confirmationId: string;
+  step: 1 | 2;
+  totalPaise: number;
+  highValue: boolean;
+}
+
+export const requestWindows = pgTable("request_windows", {
+  key: text("key").primaryKey(),
+  bucket: integer("bucket").notNull(),
+  hits: integer("hits").notNull(),
+}, (t) => [index("request_windows_bucket_idx").on(t.bucket)]);
 
 export const chatMessages = pgTable(
   "chat_messages",
@@ -253,6 +269,7 @@ export const chatMessages = pgTable(
       .references(() => chatSessions.id, { onDelete: "cascade" }),
     role: text("role").notNull(), // "user" | "assistant"
     content: text("content").notNull(),
+    checkout: jsonb("checkout").$type<CheckoutPrompt>(),
     toolCalls: jsonb("tool_calls").$type<Array<Record<string, unknown>>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

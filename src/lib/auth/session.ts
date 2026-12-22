@@ -6,6 +6,7 @@ import type { NextResponse } from "next/server";
 import { getDb, withDbReadRetry } from "@/db";
 import { apiTokens, users, type DietType } from "@/db/schema";
 import {
+  DEMO_USER_EMAIL,
   PERSONAL_TOKEN_TTL_MS,
   SESSION_COOKIE_MAX_AGE_SEC,
   SESSION_COOKIE_NAME,
@@ -24,6 +25,7 @@ export interface AuthUser {
   diet: DietType;
   allergens: string[];
   defaultBudgetPaise: number | null;
+  chatBudgetPaise?: number;
   createdAt: Date;
 }
 
@@ -83,12 +85,12 @@ export function hashOpaqueToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
 
-export async function signSessionJwt(userId: string): Promise<string> {
+export async function signSessionJwt(userId: string, ttl = SESSION_COOKIE_MAX_AGE_SEC): Promise<string> {
   return new SignJWT({})
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setIssuedAt()
-    .setExpirationTime(`${SESSION_COOKIE_MAX_AGE_SEC}s`)
+    .setExpirationTime(`${ttl}s`)
     .sign(getSessionSecretBytes());
 }
 
@@ -168,7 +170,7 @@ export async function getUserByBearerToken(rawToken: string): Promise<AuthUser |
       )
       .limit(1)
   );
-  return rows[0] ?? null;
+  return rows[0]?.email === DEMO_USER_EMAIL ? null : (rows[0] ?? null);
 }
 
 export async function getBearerAuthUser(req: Request): Promise<AuthUser | null> {
@@ -206,7 +208,7 @@ export async function getCookieAuthUser(req?: Request): Promise<AuthUser | null>
   const rows = await withDbReadRetry(() =>
     getDb().select(userColumns).from(users).where(eq(users.id, userId)).limit(1)
   );
-  return rows[0] ?? null;
+  return rows[0]?.email === DEMO_USER_EMAIL ? null : (rows[0] ?? null);
 }
 
 /**

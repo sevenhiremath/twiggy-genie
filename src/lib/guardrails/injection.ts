@@ -216,18 +216,17 @@ export async function assertDeliveryAddressNotTainted(rawAddress: string): Promi
   return cleaned;
 }
 
-const AFFIRMATIVE_RE =
-  /\b(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|go ahead|proceed|place it|place the order|place order|order it|book it|do it|haan|ha|haanji|kar\s*do|kardo|theek hai|thik hai|chalega|done)\b/i;
-
-const NEGATION_OR_EDIT_RE =
-  /\b(no|nope|nah|cancel|stop|wait|don't|dont|do not|nahi|mat|change|swap|replace|instead|remove|delete|add|less|more|make it|different|another)\b/i;
+// A full utterance is required. Acknowledgements inside unrelated text are not consent.
+const APPROVAL = /^(?:yes|yeah|yep|yup|confirm|confirmed|i confirm(?: (?:the (?:final )?order|a second time))?|go ahead|proceed|place (?:it|(?:my |the )?order)|order it|book it|haan(?:ji)?|(?:order )?kar ?do)$/;
 
 export function isExplicitConfirmation(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  if (trimmed.includes("?")) return false;
-  if (NEGATION_OR_EDIT_RE.test(trimmed)) return false;
-  return AFFIRMATIVE_RE.test(trimmed);
+  const normalized = text.normalize("NFKC").toLowerCase().trim()
+    .replace(/[.!]+$/, "").replace(/[,\s]+/g, " ").trim()
+    .replace(/^please | please$/g, "");
+  if (APPROVAL.test(normalized)) return true;
+  const action = normalized.replace(/^(?:yes|yep|yeah|confirm|haanji|haan|go ahead) (?:please )?/, "")
+    .replace(/^go ahead and /, "");
+  return action !== normalized && APPROVAL.test(action);
 }
 
 const REPEATED_CHAR_RE = /(\S)\1{39,}/;

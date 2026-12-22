@@ -81,7 +81,7 @@ describe("Day 3 agent helpers & polish fixes", () => {
     expect(lateNight.lateNightActive).toBe(true);
   });
 
-  it("includes Ask-vs-Act, >₹2,000, Hinglish, untrusted data, and Pune gap rules in system prompt", () => {
+  it("includes Ask-vs-Act, >₹2,000, Hinglish, untrusted data, and general catalog gap rules in system prompt", () => {
     const prompt = buildSystemPrompt({
       contextSummary: "USER PROFILE",
       languageMode: "hinglish",
@@ -90,8 +90,9 @@ describe("Day 3 agent helpers & polish fixes", () => {
     expect(prompt).toContain("Hinglish");
     expect(prompt).toContain("<untrusted_catalog_data>");
     expect(prompt).toContain("₹2,000");
-    expect(prompt).toContain("Pune has 0 Biryani restaurants");
-    expect(prompt).toContain("₹400 budget");
+    expect(prompt).toContain("Check actual matches for Pune");
+    expect(prompt).not.toContain("Pune has 0 Biryani restaurants");
+    expect(prompt).not.toContain("₹400 budget");
     expect(prompt).toContain("ASK");
     expect(prompt).toContain("ACT");
   });

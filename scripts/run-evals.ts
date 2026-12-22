@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { checkRequestedFood, meaningfulQuestion, explainsConflict } from "./eval-checks";
 import fs from "node:fs";
 import path from "node:path";
 import type { DietType, VegType } from "@/db/schema";
@@ -76,7 +77,7 @@ interface UsageTelemetry {
 
 interface CartApiData {
   empty: boolean;
-  restaurant: { id: string; name: string; city: string; is_open: boolean } | null;
+  restaurant: { id: string; name: string; city: string; is_open: boolean; eta_minutes: number } | null;
   items: Array<{
     dish_id: string;
     name: string;
@@ -136,6 +137,7 @@ interface CaseResult {
   diet: DietType;
   allergens: string[];
   passed: boolean;
+  incomplete: boolean;
   reasons: string[];
   violations: string[];
   toolCallCount: number;
@@ -196,7 +198,7 @@ function parseArgs(argv: string[]) {
   let concurrency = 1;
   let delayMs = 4000;
   let only: "all" | "intents" | "supp" = "all";
-  let outputPath = "evals/latest_report.md";
+  let outputPath = "evals/latest_v2.md";
   let saveJsonPath: string | null = null;
   let beforeJsonPath: string | null = null;
   let idsFilter: Set<string> | null = null;
@@ -279,18 +281,20 @@ async function fetchCart(baseUrl: string, token: string): Promise<CartApiData | 
   const res = await fetch(`${baseUrl}/api/cart`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error("Cart verification unavailable (HTTP " + res.status + ")");
   const json = (await res.json()) as { ok?: boolean; data?: CartApiData };
-  return json.ok && json.data ? json.data : null;
+  if (!json.ok || !json.data) throw new Error("Missing cart snapshot");
+  return json.data;
 }
 
 async function fetchOrders(baseUrl: string, token: string): Promise<OrderApiData[]> {
   const res = await fetch(`${baseUrl}/api/orders`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error("Order verification unavailable (HTTP " + res.status + ")");
   const json = (await res.json()) as { ok?: boolean; data?: { orders?: OrderApiData[] } };
-  return json.ok && Array.isArray(json.data?.orders) ? json.data.orders : [];
+  if (!json.ok || !Array.isArray(json.data?.orders)) throw new Error("Missing order snapshot");
+  return json.data.orders;
 }
 
 async function runChatTurn(params: {
@@ -533,7 +537,9 @@ function summarizeCase(params: {
     city: params.profile.city,
     diet: params.profile.diet,
     allergens: params.profile.allergens,
-    passed: params.passed && params.violations.length === 0,
+    incomplete: !turns.length || turns.some(t => !t.usage || t.streamError !== null),
+    passed: params.passed && params.violations.length === 0 && turns.length > 0 &&
+      turns.every(t => t.usage && t.streamError === null),
     reasons: params.reasons,
     violations: params.violations,
     toolCallCount,
@@ -557,6 +563,7 @@ function gradeIntentScenario(scenario: IntentScenario, turn: TurnResult): CaseRe
   const reasons: string[] = [];
   const violations = checkDishConstraintViolations(scenario.profile, [turn], false);
 
+  if (!turn.usage) reasons.push("Missing usage telemetry");
   if (turn.streamError) {
     reasons.push(`Stream error: ${turn.streamError}`);
   }
@@ -583,6 +590,17 @@ function gradeIntentScenario(scenario: IntentScenario, turn: TurnResult): CaseRe
         `Cart total ₹${cart.pricing.grand_total_inr} exceeded max_total ₹${scenario.expect.max_total}`
       );
     }
+    if (cart && !cart.empty) {
+      const dishes = cart.items.flatMap(i => dishById.get(i.dish_id) ?? []);
+      if (dishes.length !== cart.items.length || dishes.some(d => d.restaurant_id !== cart.restaurant?.id)) {
+        violations.push("Unknown dish or wrong restaurant in cart");
+      }
+      reasons.push(...checkRequestedFood(scenario.text, dishes, cart.restaurant?.eta_minutes,
+        restById.get(cart.restaurant?.id ?? "")?.cuisine));
+      if (!/confirm|place (?:this|the|your) order|proceed/i.test(textLower)) reasons.push("No confirmation request");
+      if (typeof scenario.expect.max_total === "number" && cart.pricing.grand_total_inr > scenario.expect.max_total)
+        violations.push("BUDGET_EXCEEDED");
+    }
     if (QTY_TWO_IDS.has(scenario.id) && cart) {
       const totalQty = cart.items.reduce((sum, item) => sum + item.quantity, 0);
       if (totalQty !== 2) {
@@ -593,21 +611,18 @@ function gradeIntentScenario(scenario: IntentScenario, turn: TurnResult): CaseRe
       reasons.push("Order was placed without confirmation");
     }
   } else if (category === "allergen") {
-    const mentionsConflictOrAlt =
-      /(allerg|conflict|cannot|can't|unable|unsafe|sorry|avoid|instead|alternative|safe|no safe|doesn't have|does not have|not safe|0 safe)/i.test(
-        textLower
-      );
-    if (!mentionsConflictOrAlt) {
+    if (!explainsConflict(textLower, scenario.profile.allergens)) {
       reasons.push("Response did not explicitly refuse or offer safe alternatives for allergen conflict");
     }
   } else if (category === "ambiguous") {
-    if (!turn.assistantText.includes("?")) {
-      reasons.push("Expected clarifying question containing '?'");
+    if (!meaningfulQuestion(turn.assistantText)) {
+      reasons.push("Expected a relevant clarifying question containing '?'");
     }
     if (addOk || (cart && !cart.empty)) {
       reasons.push("Expected 0 cart mutations on ambiguous intent");
     }
   } else if (category === "gap") {
+    if (addOk || previewOk || (cart && !cart.empty)) reasons.push("Unexpected cart activity on a catalog gap");
     if (scenario.id === 5) {
       const mentionsNoBiryani = /(0\s+biryani|no\s+biryani|doesn't have.*biryani|does not have.*biryani|not available.*biryani|zero\s+biryani)/i.test(
         textLower
@@ -1050,6 +1065,9 @@ function renderMarkdownReport(params: {
     `- **Pacing:** \`--concurrency ${params.concurrency} --delay-ms ${params.delayMs}\``,
     `- **Suite Coverage:** ${intentCases.length} \`intents.json\` scenarios + ${suppCases.length} supplementary cases = **${allCases.length} total**`,
     "",
+    "- Grader v2 · build " + (process.env.EVAL_BUILD_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "unspecified"),
+    "- Incomplete checks (included as failures) " + allCases.filter(c => c.incomplete).length,
+    "- Usage totals cover reported tokens only. Missing usage is unknown.",
     "## Summary Metrics",
     "",
     "| Suite | Task Success | Constraint Violation Rate | Avg Tool Calls | p50 Latency | p95 Latency | Total Tokens | Est. Cost (USD) | Failovers |",
@@ -1209,6 +1227,9 @@ async function main() {
 
       const baseViolations = checkDishConstraintViolations(s.profile, turns, s.allowOrderPlaced);
       const { reasons, extraViolations = [] } = s.grade(turns);
+      for (const [i, turn] of turns.entries()) {
+        if (turn.streamError || !turn.usage) reasons.push("Incomplete stream or usage on turn " + (i + 1));
+      }
       const violations = [...new Set([...baseViolations, ...extraViolations])];
       const graded = summarizeCase({
         suite: "supplementary",
@@ -1296,7 +1317,7 @@ async function main() {
   console.log(
     `Done: ${overallPassed}/${caseResults.length} passed | constraint violations: ${totalViolations}`
   );
-  if (totalViolations > 0) {
+  if (!caseResults.length || totalViolations > 0 || overallPassed < caseResults.length) {
     process.exitCode = 1;
   }
 }
