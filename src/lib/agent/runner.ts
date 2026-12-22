@@ -100,6 +100,100 @@ function wrapCatalogDescriptions(value: unknown): unknown {
   return value;
 }
 
+function compactLlmToolPayload(toolName: string, payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") return payload;
+  const env = payload as { ok?: boolean; data?: Record<string, unknown> };
+  if (!env.ok || !env.data || typeof env.data !== "object") return payload;
+
+  if (toolName === "search_restaurants" && Array.isArray(env.data.restaurants)) {
+    const compactRestaurants = (
+      env.data.restaurants as Array<Record<string, unknown>>
+    )
+      .slice(0, 6)
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        cuisine: r.cuisine,
+        city: r.city,
+        description: r.description,
+        is_open: r.is_open,
+        open_hours: r.open_hours,
+        rating: r.rating,
+        eta_minutes: r.eta_minutes,
+        delivery_fee_inr: r.delivery_fee_inr,
+        safe_dish_count_for_user: r.safe_dish_count_for_user,
+        matching_dishes: Array.isArray(r.matching_dishes)
+          ? (r.matching_dishes as Array<Record<string, unknown>>)
+              .slice(0, 3)
+              .map((d) => ({
+                id: d.id,
+                name: d.name,
+                price_inr: d.price_inr,
+                estimated_total_inr: d.estimated_total_inr,
+                veg_type: d.veg_type,
+                jain_friendly: d.jain_friendly,
+                spice_level: d.spice_level,
+                eta_minutes: d.eta_minutes,
+                rating: d.rating,
+                allergens: d.allergens,
+              }))
+          : [],
+      }));
+
+    return {
+      ...env,
+      data: {
+        ...env.data,
+        restaurants: compactRestaurants,
+        closed_matches: Array.isArray(env.data.closed_matches)
+          ? env.data.closed_matches.slice(0, 5)
+          : [],
+      },
+    };
+  }
+
+  if (toolName === "get_menu" && Array.isArray(env.data.items)) {
+    const allItems = env.data.items as Array<Record<string, unknown>>;
+    const safeItems = allItems.filter(
+      (i) =>
+        (i.safety as { allowed_for_user?: boolean } | undefined)
+          ?.allowed_for_user === true
+    );
+    const unsafeItems = allItems.filter(
+      (i) =>
+        (i.safety as { allowed_for_user?: boolean } | undefined)
+          ?.allowed_for_user !== true
+    );
+    const selected = [...safeItems.slice(0, 8), ...unsafeItems.slice(0, 3)].map(
+      (d) => ({
+        id: d.id,
+        name: d.name,
+        price_inr: d.price_inr,
+        estimated_total_inr: d.estimated_total_inr,
+        veg_type: d.veg_type,
+        jain_friendly: d.jain_friendly,
+        spice_level: d.spice_level,
+        allergens: d.allergens,
+        eta_minutes: d.eta_minutes,
+        rating: d.rating,
+        safety: d.safety,
+      })
+    );
+
+    return {
+      ...env,
+      data: {
+        ...env.data,
+        total_items_count: allItems.length,
+        safe_items_count: safeItems.length,
+        items: selected,
+      },
+    };
+  }
+
+  return payload;
+}
+
 function parseMcpToolResult(res: CallToolResult): McpEnvelope {
   if (res.structuredContent && typeof res.structuredContent === "object") {
     return res.structuredContent as unknown as McpEnvelope;
@@ -506,7 +600,10 @@ export async function runGenieAgent(
         note: opts?.note,
       });
 
-      const llmPayload = wrapCatalogDescriptions(envelope);
+      const llmPayload = compactLlmToolPayload(
+        toolName,
+        wrapCatalogDescriptions(envelope)
+      );
       return { envelope, llmPayload };
     } catch (err) {
       const durationMs = Date.now() - start;

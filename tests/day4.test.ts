@@ -103,6 +103,18 @@ describe("Day 3 polish fix: isFailoverEligibleError", () => {
         })
       )
     ).toBe(true);
+
+    expect(
+      isFailoverEligibleError(
+        new APICallError({
+          message: "Request too large for model `openai/gpt-oss-20b` on tokens per minute (TPM): Limit 8000, Requested 8018",
+          url: "https://api.groq.com/openai/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 413,
+          isRetryable: false,
+        })
+      )
+    ).toBe(true);
   });
 
   it("Day 4 eval fix: system prompt enforces English default in auto mode, allergen disclosure, and user-typed custom address", () => {

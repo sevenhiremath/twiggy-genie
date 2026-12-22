@@ -229,12 +229,26 @@ export function resolveProviderPlan(): ProviderTarget[] {
     }
   };
 
+  const addSecondaryGemini = () => {
+    if (!geminiKey) return;
+    const primaryId = process.env.GEMINI_MODEL?.trim() || PRIMARY_GEMINI_MODEL;
+    if (primaryId === LEGACY_GEMINI_MODEL) return;
+    const google = createGoogleGenerativeAI({ apiKey: geminiKey });
+    targets.push({
+      provider: "gemini",
+      modelId: LEGACY_GEMINI_MODEL,
+      model: google(LEGACY_GEMINI_MODEL),
+    });
+  };
+
   if (preferred === "groq") {
     addGroq();
     addGemini();
+    addSecondaryGemini();
   } else {
     addGemini();
     addGroq();
+    addSecondaryGemini();
   }
 
   return targets;
@@ -262,6 +276,7 @@ export function isFailoverEligibleError(
     const status = err.statusCode;
     if (
       status === 429 ||
+      status === 413 ||
       status === 404 ||
       (typeof status === "number" && status >= 500 && status <= 599)
     ) {
@@ -270,7 +285,11 @@ export function isFailoverEligibleError(
     if (err.isRetryable === true) {
       return true;
     }
-    if (/(?:does not exist|decommissioned|model_not_found|do not have access)/i.test(err.message)) {
+    if (
+      /(?:does not exist|decommissioned|model_not_found|do not have access|tokens per minute|request too large)/i.test(
+        err.message
+      )
+    ) {
       return true;
     }
     return false;
@@ -285,7 +304,10 @@ export function isFailoverEligibleError(
     const msg = err.message.toLowerCase();
     if (
       msg.includes("429") ||
+      msg.includes("413") ||
       msg.includes("rate limit") ||
+      msg.includes("tokens per minute") ||
+      msg.includes("request too large") ||
       msg.includes("quota") ||
       msg.includes("does not exist") ||
       msg.includes("decommissioned") ||
