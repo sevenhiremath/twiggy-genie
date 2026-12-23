@@ -158,15 +158,15 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 - [x] **M1 Auth & Profile:** Sign up, login (plus 1-click Demo Login), `scrypt` passwords, `jose` HttpOnly cookies, per-user profile (address, city, diet, allergens, default budget), and `/profile` 30-day SHA-256 Bearer token manager
 - [x] **M2 Commerce API:** 120 restaurants and 3,000 dishes across 6 cities, search filters (cuisine, veg/Jain, price, rating, Haversine + prep ETA), menus, single-restaurant carts, closed-restaurant blocking, and timestamp-driven order status simulator (`PLACED` -> `ACCEPTED` -> `PREPARING` -> `OUT_FOR_DELIVERY` -> `DELIVERED` / `CANCELLED`)
 - [x] **M3 MCP Server:** Stateless Streamable HTTP at `/mcp` (JSON mode, 64 KiB body cap, Origin allowlist, Bearer-only auth, `POST /api/eval/token`), 8 typed tools with mirrored flat envelopes, and single-use `confirmation_id` checkout
-- [x] **M4 Genie Agent** supports chat over in memory MCP, cart edits, server generated checkout summaries and up to two providers per turn.
+- [x] **M4 Genie Agent** supports chat over in memory MCP, cart edits, live server-locked constraint pills, server generated checkout summaries and up to three providers per turn (Gemini, Groq, optional OpenRouter `openrouter/free`).
 - [x] **M5 Guardrails in Code:** Deterministic diet hierarchy (`jain < veg < eggetarian < nonveg`), 2-layer allergen engine, integer-paise budget enforcement, `> ₹2,000` two-turn reconfirmation gate, and cached catalog-taint prompt-injection defense
 - [x] **M6 Evals** includes 40 intent cases and 12 supplementary cases.
 - [x] **G1 Streaming & Tool-Call Trace:** Incremental text streaming with collapsible tool-call trace badges (`OK` vs `Guardrail Blocked`) and live cart sync
 - [x] **G2 Preference Memory:** Past order history aggregation by `(restaurant_id, dish_id)` and average spice level context (excludes cancelled orders)
 - [x] **G3 Live Order Tracking:** Real-time SSE order tracker pushed in chat (`/api/orders/[id]/stream`, 45s rotation with auto-reconnect and 90s cancel window)
-- [x] **Bonus #1** Hinglish mode toggle persisted per chat session plus Hinglish query and allergen synonyms
+- [x] **Bonus #1** Hinglish mode toggle persisted per chat session plus Hinglish query, allergen, and server-enforced session-limit synonyms
 - [x] **Bonus #2** IST meal-slot and Open-Meteo weather suggestion chips (`/api/suggestions`, 30m cache, 2s timeout fallback)
-- [ ] **Out of Scope** Voice ordering
+- [x] **Bonus #3** Voice ordering (browser-native speech-to-text mic in composer + speech-out replies toggle and per-message Listen button with `en-IN` / `hi-IN` locale switching)
 - [ ] **Out of Scope** Group orders
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, ER schema, `confirmation_id` sequence flow, guardrail layers, and trade offs.

@@ -285,15 +285,17 @@ export async function POST(req: Request) {
           createdAt: new Date(),
         }).returning({ id: chatMessages.id });
 
+        const nextLimits = agentResult.placedOrderId ? null : limits;
         await db
           .update(chatSessions)
-          .set({ updatedAt: new Date(), orderLimits: agentResult.placedOrderId ? null : limits })
+          .set({ updatedAt: new Date(), orderLimits: nextLimits })
           .where(eq(chatSessions.id, activeSessionId));
 
         dataStream.writeData({
           type: "meta",
           answer_id: answer.id,
           checkout: agentResult.checkout ? { ...agentResult.checkout } : null,
+          order_limits: nextLimits ? JSON.parse(JSON.stringify(nextLimits)) : null,
           session_id: activeSessionId,
           placed_order_id: agentResult.placedOrderId,
           cancelled_order_id: agentResult.cancelledOrderId,

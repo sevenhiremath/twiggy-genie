@@ -20,6 +20,7 @@ export interface GenieWorkspaceProps {
   memory: PreferenceMemory;
   initialSessionId: string | null;
   initialLanguageMode: LanguageMode;
+  initialOrderLimits: import("@/db/schema").OrderLimits | null;
   initialMessages: InitialChatMessage[];
   mealSlotLabel: string;
   mealSlotHint: string;

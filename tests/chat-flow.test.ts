@@ -74,7 +74,8 @@ local("uses distinct demo sessions with empty history and no long-lived guest to
     expect(guest.is_eval).toBe(true);
     expect(created).not.toContain(guest.id);
     created.push(guest.id);
-    expect(await listOrders(guest)).toHaveLength(0);
+    expect(await listOrders(guest)).toHaveLength(2);
+    expect((await viewCart(guest)).empty).toBe(true);
     const cookie = response.headers.get("set-cookie")!.split(";")[0];
     expect((await mint(new Request("http://localhost/api/profile/token", { headers: { cookie } }))).status).toBe(401);
   }
@@ -97,13 +98,15 @@ local("shares request limits by key and separates scopes", async () => {
   expect(await requestLimit(request, "two", 1, key)).toBeNull();
 });
 
-it("tries one model per provider and at most two providers", () => {
+it("tries one model per distinct provider up to 3 including openrouter/free default", () => {
   const saved = process.env;
   try {
     process.env = { ...saved, GEMINI_API_KEY: "mock", GROQ_API_KEY: "mock", OPENROUTER_API_KEY: "mock", LLM_PROVIDER: "gemini" };
-    expect(chatProviders().map(p => p.provider)).toEqual(["gemini", "groq"]);
-    delete process.env.GROQ_API_KEY;
     delete process.env.OPENROUTER_MODEL;
-    expect(chatProviders().map(p => p.provider)).toEqual(["gemini"]);
+    const allThree = chatProviders();
+    expect(allThree.map(p => p.provider)).toEqual(["gemini", "groq", "openrouter"]);
+    expect(allThree[2].modelId).toBe("openrouter/free");
+    delete process.env.GROQ_API_KEY;
+    expect(chatProviders().map(p => p.provider)).toEqual(["gemini", "openrouter"]);
   } finally { process.env = saved; }
 });

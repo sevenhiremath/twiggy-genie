@@ -10,11 +10,19 @@ import {
   History,
   Loader2,
   LogOut,
+  Mic,
+  MicOff,
   PlusCircle,
   Send,
   Settings2,
-  ShoppingBag, RotateCcw,
+  ShieldCheck,
+  ShoppingBag,
+  RotateCcw,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import type { OrderLimits } from "@/db/schema";
+import { formatSpeechText, resolveSpeechLocale } from "@/lib/voice";
 import { OrderTrackerCard } from "./OrderTrackerCard";
 import { SuggestionChips } from "./SuggestionChips";
 import { ToolCallTrace } from "./ToolCallTrace";
@@ -34,6 +42,7 @@ interface ChatPaneProps {
   memory: PreferenceMemory;
   initialSessionId: string | null;
   initialLanguageMode: LanguageMode;
+  initialOrderLimits: OrderLimits | null;
   initialMessages: InitialChatMessage[];
   mealSlotLabel: string;
   mealSlotHint: string;
@@ -56,10 +65,36 @@ interface StreamDataEvent {
   trace?: ToolTraceEntry;
   answer_id?: string;
   checkout?: InitialChatMessage["checkout"];
+  order_limits?: OrderLimits | null;
   placed_order_id?: string | null;
   cancelled_order_id?: string | null;
   did_mutate_cart?: boolean;
 }
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
 
 function renderInlineBold(text: string) {
   const parts = text.split(/(\*\*[^*\n]+?\*\*)/g);
@@ -80,6 +115,7 @@ export function ChatPane({
   memory,
   initialSessionId,
   initialLanguageMode,
+  initialOrderLimits,
   initialMessages,
   mealSlotLabel,
   openCart, cartCount,
@@ -90,7 +126,96 @@ export function ChatPane({
 }: ChatPaneProps) {
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState(false);
+  const [activeLimits, setActiveLimits] = useState<OrderLimits | null>(initialOrderLimits);
+  const [voiceInSupported, setVoiceInSupported] = useState(false);
+  const [voiceOutSupported, setVoiceOutSupported] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceReplies, setVoiceReplies] = useState(false);
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const voiceRepliesRef = useRef(false);
   const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    voiceRepliesRef.current = voiceReplies;
+    if (!voiceReplies && typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      setSpeakingMessageId(null);
+    }
+  }, [voiceReplies]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    setVoiceInSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+    setVoiceOutSupported("speechSynthesis" in window);
+    return () => {
+      recognitionRef.current?.stop();
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  const speakText = (text: string, msgId: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const cleaned = formatSpeechText(text);
+    if (!cleaned) return;
+    if (speakingMessageId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMessageId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = resolveSpeechLocale(languageMode, text);
+    utterance.rate = 1.03;
+    utterance.onend = () => setSpeakingMessageId((curr) => (curr === msgId ? null : curr));
+    utterance.onerror = () => setSpeakingMessageId((curr) => (curr === msgId ? null : curr));
+    setSpeakingMessageId(msgId);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const toggleVoiceInput = () => {
+    if (typeof window === "undefined") return;
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) return;
+    try {
+      const rec = new Ctor();
+      rec.lang = resolveSpeechLocale(languageMode);
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.onresult = (event) => {
+        let transcript = "";
+        for (let i = 0; i < event.results.length; i += 1) {
+          transcript += event.results[i]?.[0]?.transcript ?? "";
+        }
+        if (transcript.trim()) {
+          setInput(transcript.trim());
+        }
+      };
+      rec.onerror = () => setIsListening(false);
+      rec.onend = () => {
+        setIsListening(false);
+        field.current?.focus();
+      };
+      recognitionRef.current = rec;
+      setIsListening(true);
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
   const resetDemo = async () => {
     setResetting(true);
     try {
@@ -164,6 +289,9 @@ export function ChatPane({
         setLiveOrderIdsByMessageId((prev) => ({ ...prev, [finishedMsg.id]: ordId }));
         pendingOrderIdRef.current = null;
       }
+      if (voiceRepliesRef.current && finishedMsg.content.trim()) {
+        speakText(finishedMsg.content, finishedMsg.id);
+      }
       onCartSync();
     },
     onError: () => {
@@ -210,6 +338,9 @@ export function ChatPane({
         if (item.session_id) setSessionId(item.session_id);
         replyTo.current = item.answer_id ?? null;
         setCheckout(item.checkout);
+        if ("order_limits" in item) {
+          setActiveLimits(item.order_limits ?? null);
+        }
         if (item.did_mutate_cart) shouldSyncCart = true;
         if (item.placed_order_id) {
           const orderId = item.placed_order_id;
@@ -251,10 +382,17 @@ export function ChatPane({
   };
 
   const handleNewChat = () => {
+    recognitionRef.current?.stop();
+    setIsListening(false);
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      setSpeakingMessageId(null);
+    }
     setInput("");
     setSessionId(null);
     replyTo.current = null;
     setCheckout(null);
+    setActiveLimits(null);
     setMessages([]);
     setTracesByMessageId({});
     setLiveOrderIdsByMessageId({});
@@ -289,6 +427,21 @@ export function ChatPane({
             className="flex-1 bg-transparent px-3 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
             disabled={isLoading}
           />
+          {voiceInSupported && (
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              disabled={isLoading}
+              className={`mic-btn inline-flex items-center justify-center transition-colors ${
+                isListening ? "listening" : ""
+              }`}
+              title={isListening ? "Stop listening" : "Voice order (speak your request)"}
+              aria-label={isListening ? "Stop voice input" : "Start voice input"}
+              aria-pressed={isListening}
+            >
+              {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+          )}
           <button
             type="submit"
             disabled={isLoading || !input.trim()}
@@ -408,14 +561,31 @@ export function ChatPane({
                     <ToolCallTrace traces={attachedTraces} />
                   )}
                   {hasContent ? (
-                    <div
-                      className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                        isUser
-                          ? "bg-stone-900 text-white"
-                          : "bg-stone-100 text-stone-900 border border-stone-200/70"
-                      }`}
-                    >
-                      {isUser ? msg.content : renderInlineBold(msg.content)}
+                    <div className="space-y-1">
+                      <div
+                        className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                          isUser
+                            ? "bg-stone-900 text-white"
+                            : "bg-stone-100 text-stone-900 border border-stone-200/70"
+                        }`}
+                      >
+                        {isUser ? msg.content : renderInlineBold(msg.content)}
+                      </div>
+                      {!isUser && voiceOutSupported && !isLoading && (
+                        <button
+                          type="button"
+                          onClick={() => speakText(msg.content, msg.id)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-stone-500 hover:text-stone-900 transition-colors"
+                          aria-label={speakingMessageId === msg.id ? "Stop speaking" : "Read reply aloud"}
+                        >
+                          {speakingMessageId === msg.id ? (
+                            <VolumeX className="h-3 w-3" />
+                          ) : (
+                            <Volume2 className="h-3 w-3" />
+                          )}
+                          <span>{speakingMessageId === msg.id ? "Stop" : "Listen"}</span>
+                        </button>
+                      )}
                     </div>
                   ) : !isUser && isLastAssistant && isLoading ? (
                     <div className="inline-flex items-center gap-2 rounded-2xl border border-stone-200/70 bg-stone-100 px-4 py-2.5 text-xs text-stone-600">
@@ -469,9 +639,40 @@ export function ChatPane({
           </button>
         </div>
       )}
+      {messages.length > 0 &&
+        activeLimits &&
+        (activeLimits.diet || activeLimits.budget || (activeLimits.allergens && activeLimits.allergens.length > 0)) && (
+          <div className="limits-bar" aria-label="Server-enforced session constraints">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+            <span>Server-locked:</span>
+            {activeLimits.diet && (
+              <span className="limit-pill capitalize">Diet: {activeLimits.diet}</span>
+            )}
+            {activeLimits.allergens && activeLimits.allergens.length > 0 && (
+              <span className="limit-pill">No {activeLimits.allergens.join(", ")}</span>
+            )}
+            {activeLimits.budget && (
+              <span className="limit-pill">Cap ≤ ₹{(activeLimits.budget / 100).toFixed(0)}</span>
+            )}
+          </div>
+        )}
       {messages.length > 0 && composer}
-      <footer><SuggestionChips mode="controls" languageMode={languageMode}
-        onLanguageModeChange={handleLanguageModeChange} fallbackMealSlotLabel={mealSlotLabel}/></footer>
+      <footer>
+        <SuggestionChips mode="controls" languageMode={languageMode}
+          onLanguageModeChange={handleLanguageModeChange} fallbackMealSlotLabel={mealSlotLabel}/>
+        {voiceOutSupported && (
+          <button
+            type="button"
+            className="voice-toggle"
+            aria-pressed={voiceReplies}
+            onClick={() => setVoiceReplies((prev) => !prev)}
+            title="Speak Genie replies aloud (en-IN / hi-IN)"
+          >
+            {voiceReplies ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            <span>{voiceReplies ? "Voice on" : "Voice off"}</span>
+          </button>
+        )}
+      </footer>
     </section>
   );
 }

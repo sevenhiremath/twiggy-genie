@@ -655,10 +655,11 @@ export async function runGenieAgent(
     }
 
     const explicitCancel = latestUserMessage.trim().match(
-      /^(?:please\s+)?cancel\s+(?:(?:my|the|this)\s+)?(?:order\s*)?(ORD-[a-f0-9]{8})?(?:\s+because .+)?[.!]*$/i
+      /^(?:please\s+)?(?:cancel\s+(?:(?:(?:my|the|this)\s+)?order(?:\s+(ORD-[a-f0-9]{8}))?|(ORD-[a-f0-9]{8})|(?:it|that))(?:\s+please)?(?:\s+because .+)?|(?:(?:my|the|this)\s+)?(?:order\s+)?cancel\s+kar\s*do(?:\s+(ORD-[a-f0-9]{8}))?)[.!]*$/i
     );
     if (explicitCancel) {
-      const selected = explicitCancel[1]?.toUpperCase() ?? (recent.length === 1 ? recent[0].id : null);
+      const matchedId = explicitCancel[1] ?? explicitCancel[2] ?? explicitCancel[3];
+      const selected = matchedId?.toUpperCase() ?? (recent.length === 1 ? recent[0].id : null);
       if (!selected) return finish("Which order ID should I cancel?");
       const { envelope } = await callMcp("cancel_order", { order_id: selected });
       if (runtimeState.committedMutation) return finish(formatDeterministicMutationReply(runtimeState.committedMutation));

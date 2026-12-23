@@ -81,6 +81,7 @@ export default async function HomePage() {
       memory={memory}
       initialSessionId={latestSession?.id ?? null}
       initialLanguageMode={initialLanguageMode}
+      initialOrderLimits={latestSession?.orderLimits ?? null}
       initialMessages={initialMessages}
       mealSlotLabel={mealSlot.label}
       mealSlotHint={mealSlot.hint}

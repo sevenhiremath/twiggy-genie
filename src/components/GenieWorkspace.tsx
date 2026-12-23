@@ -82,6 +82,7 @@ export function GenieWorkspace(props: GenieWorkspaceProps) {
           memory={props.memory}
           initialSessionId={props.initialSessionId}
           initialLanguageMode={props.initialLanguageMode}
+          initialOrderLimits={props.initialOrderLimits}
           initialMessages={props.initialMessages}
           mealSlotLabel={props.mealSlotLabel}
           mealSlotHint={props.mealSlotHint}

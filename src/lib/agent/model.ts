@@ -274,16 +274,17 @@ export function resolveProviderPlan(): ProviderTarget[] {
   return targets;
 }
 
-// Retain the provider inventory for diagnostics. Bound the actual chat path.
+// Retain the provider inventory for diagnostics. Bound chat to 1 model per distinct provider (up to 3: Gemini, Groq, OpenRouter free).
 export function chatProviders(): ProviderTarget[] {
   const plan = resolveProviderPlan();
   const seen = new Set<LlmProvider>();
-  return plan.filter(({ provider }) => {
-    if (provider === "openrouter" && !process.env.OPENROUTER_MODEL?.trim()) return false;
-    if (seen.has(provider)) return false;
-    seen.add(provider);
-    return true;
-  }).slice(0, 2);
+  return plan
+    .filter(({ provider }) => {
+      if (seen.has(provider)) return false;
+      seen.add(provider);
+      return true;
+    })
+    .slice(0, 3);
 }
 
 export function isFailoverEligibleError(
