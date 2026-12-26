@@ -432,7 +432,7 @@ export async function addToCart(
     if (authUser.chatBudgetPaise !== undefined &&
         state.pricingPaise.grandTotalPaise > authUser.chatBudgetPaise) {
       // Throw inside the transaction so even a restaurant swap is rolled back.
-      throw new DomainError("BUDGET_EXCEEDED", "The full cart exceeds the requested spending limit.");
+      throw new DomainError("BUDGET_EXCEEDED", `That would bring the total to ₹${paiseToInr(state.pricingPaise.grandTotalPaise)} with delivery and GST, over your ₹${paiseToInr(authUser.chatBudgetPaise)} budget. Your cart is unchanged. To raise it, reply with a new budget, like "budget ₹${Math.ceil(state.pricingPaise.grandTotalPaise / 10_000) * 100}".`);
     }
     const warnings: string[] = [];
     if (!withinBudget && budgetInr !== null) {

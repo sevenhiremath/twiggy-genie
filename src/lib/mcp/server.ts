@@ -68,7 +68,7 @@ export function createTwiggyMcpServer(authUser: AuthUser): McpServer {
     "search_restaurants",
     {
       description:
-        "Search restaurants and matching safe dishes strictly in the authenticated user's city. Supports semantic modifiers (veg, jain, spicy, mild, dessert), cuisine, rating, ETA, price, and spice filters. Returns closed_matches when matching restaurants are closed.",
+        "Search restaurants and matching safe dishes strictly in the authenticated user's city. Supports semantic modifiers (veg, jain, spicy, mild, dessert), cuisine, rating, ETA, price, and spice filters. Spice runs from 0 to 5: spicy means min_spice_level 3 or more, mild means max_spice_level 2. Returns closed_matches when matching restaurants are closed.",
       inputSchema: SearchRestaurantsInputShape,
       outputSchema: envelopeOutputShape(SearchRestaurantsDataSchema),
     },
