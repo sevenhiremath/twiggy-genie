@@ -332,4 +332,39 @@ describe("Genie runner InMemoryTransport & 4 code-level gates", () => {
     // Null delivery_address must not trigger a false Address Hijack Gate warning
     expect(res.toolTraces[2]?.note).toBeUndefined();
   });
+
+  it("previews the cart itself when the model stops after an edit", async () => {
+    const { user, sessionId } = await makeUser({ diet: "veg", city: "Pune" });
+    const message = "add one veg manchurian";
+    const add = { restaurant_id: "R011", dish_id: "D0251", quantity: 1 };
+    const result = await runGenieAgent({
+      authUser: user, sessionId, languageMode: "en", currentTurnStartedAt: new Date(),
+      historyMessages: [{ role: "user", content: message }], latestUserMessage: message,
+      providersOverride: [makeToolCallModel([
+        { toolCall: { toolCallId: "add", toolName: "add_to_cart", args: add } }, { text: "" },
+      ])],
+    });
+    expect(result.toolTraces.map((t) => t.tool_name)).toEqual(["add_to_cart", "preview_order"]);
+    expect(result.checkout?.step).toBe(1);
+    expect(result.assistantText).toContain("Confirm this order?");
+    expect(result.placedOrderId).toBeNull();
+  });
+
+  it("explains a refused edit when the model goes quiet or fails", async () => {
+    const { user, sessionId } = await makeUser({ diet: "veg", city: "Pune" });
+    const message = "make it two";
+    const add = { restaurant_id: "R011", dish_id: "D0251", quantity: 2 };
+    const steps = { toolCall: { toolCallId: "add", toolName: "add_to_cart", args: add } };
+    for (const last of [{ text: "" }, { throwOnCall: new Error("503 unavailable") }]) {
+      const result = await runGenieAgent({
+        authUser: { ...user, defaultBudgetPaise: 30_000, chatBudgetPaise: 30_000 },
+        sessionId, languageMode: "en", currentTurnStartedAt: new Date(),
+        historyMessages: [{ role: "user", content: message }], latestUserMessage: message,
+        providersOverride: [makeToolCallModel([steps, last])],
+      });
+      expect(result.toolTraces[0].error_code).toBe("BUDGET_EXCEEDED");
+      expect(result.assistantText).toMatch(/budget/i);
+      expect(result.didMutateCart).toBe(false);
+    }
+  });
 });

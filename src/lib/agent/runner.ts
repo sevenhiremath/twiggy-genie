@@ -42,6 +42,7 @@ import {
   type ProviderTarget,
   type UsageTelemetry,
 } from "./model";
+import { applySpice } from "./limits";
 import { receipt } from "./receipt";
 import { buildSystemPrompt, type LanguageMode } from "./system-prompt";
 
@@ -106,7 +107,7 @@ export function wrapCatalogDescriptions(value: unknown): unknown {
   return value;
 }
 
-function compactLlmToolPayload(toolName: string, payload: unknown): unknown {
+export function compactLlmToolPayload(toolName: string, payload: unknown): unknown {
   if (!payload || typeof payload !== "object") return payload;
   const env = payload as { ok?: boolean; data?: Record<string, unknown> };
   if (!env.ok || !env.data || typeof env.data !== "object") return payload;
@@ -193,6 +194,10 @@ function compactLlmToolPayload(toolName: string, payload: unknown): unknown {
         total_items_count: allItems.length,
         safe_items_count: safeItems.length,
         items: selected,
+        // One short line each keeps the whole safe menu visible within provider token limits.
+        more_safe_items: safeItems.slice(8).map((d) =>
+          `${d.id} | ${d.name} | ₹${d.price_inr} (₹${d.estimated_total_inr} delivered) | spice ${d.spice_level} | ${d.veg_type}${d.jain_friendly ? ", jain" : ""} | rating ${d.rating} | ${d.eta_minutes} min`
+        ),
       },
     };
   }
@@ -458,6 +463,8 @@ export async function runGenieAgent(
   let preview: ReturnType<typeof receipt> | undefined;
   let writeInFlight = false;
   let uncertainWrite = false;
+  // Why the latest cart or checkout call was refused, for when the model says nothing about it.
+  let refusal: string | undefined;
 
   const completedAdds = new Set<string>();
   const runtimeState: {
@@ -509,6 +516,7 @@ export async function runGenieAgent(
       const envelope = parseMcpToolResult(rawRes);
 
       if (writes && envelope.error?.code === "INTERNAL_ERROR") uncertainWrite = true;
+      if (writes) refusal = envelope.ok ? undefined : envelope.error?.message;
       if (envelope.ok) {
         if (toolName === "add_to_cart") {
           completedAdds.add(addKey);
@@ -625,6 +633,17 @@ export async function runGenieAgent(
         costUsd: Number(totalCost.toFixed(6)), failedOver },
     };
   }
+  // An edit after a preview keeps the delivery address the user gave for that preview.
+  async function previousCustomAddress(): Promise<Record<string, unknown>> {
+    if (!pending) return {};
+    const [row] = await withDbReadRetry(() => getDb()
+      .select({ address: orderConfirmations.deliveryAddress }).from(orderConfirmations)
+      .where(and(eq(orderConfirmations.id, pending.confirmationId),
+        eq(orderConfirmations.userId, authUser.id))).limit(1));
+    return row && row.address !== authUser.address &&
+      hasNormalizedAddressInUserHistory(row.address, userHistoryTexts)
+      ? { delivery_address: row.address } : {};
+  }
   let failedOver = false;
   let assistantText = "";
 
@@ -669,10 +688,10 @@ export async function runGenieAgent(
     const agentTools: ToolSet = {
       search_restaurants: tool({
         description:
-          "Search restaurants and matching safe dishes strictly in the user's city. Supports semantic modifiers (veg, jain, spicy, mild, dessert), cuisine, rating, ETA, price, and spice filters.",
+          "Search restaurants and matching safe dishes strictly in the user's city. Supports semantic modifiers (veg, jain, spicy, mild, dessert), cuisine, rating, ETA, price, and spice filters. Spice runs from 0 to 5: spicy means min_spice_level 3 or more, mild means max_spice_level 2.",
         parameters: AGENT_TOOL_SCHEMAS.search_restaurants,
         execute: async (args) => {
-          const { llmPayload } = await callMcp("search_restaurants", args);
+          const { llmPayload } = await callMcp("search_restaurants", applySpice(latestUserMessage, args));
           return llmPayload;
         },
       }),
@@ -806,6 +825,7 @@ export async function runGenieAgent(
       } catch (err) {
         if (preview || runtimeState.committedMutation || uncertainWrite || writeInFlight ||
             runtimeState.didMutateCart || assistantText || params.signal?.aborted) break;
+        if (refusal && i + 1 === providers.length) break;
         if (!isFailoverEligibleError(err) || i + 1 === providers.length) throw err;
       } finally {
         clearTimeout(timeout);
@@ -815,10 +835,20 @@ export async function runGenieAgent(
     }
     if (runtimeState.committedMutation) return finish(formatDeterministicMutationReply(runtimeState.committedMutation));
     if (uncertainWrite || writeInFlight) return finish("I couldn't verify the change. Check your cart and orders before retrying.");
-    if (preview) return finish(preview.summary, preview.checkout);
-    if (!assistantText.trim()) return finish(runtimeState.didMutateCart
+    // Models sometimes stop right after editing the cart. Preview it here so the user can still confirm.
+    const modelText = assistantText.trim();
+    const modelPreviewed = Boolean(preview);
+    if (!preview && !refusal && runtimeState.didMutateCart && !params.signal?.aborted) {
+      await callMcp("preview_order", await previousCustomAddress());
+    }
+    if (preview) {
+      const { summary, checkout } = preview as ReturnType<typeof receipt>;
+      const result = finish((modelText ? "\n\n" : "") + summary, checkout);
+      return { ...result, assistantText: modelText && !modelPreviewed ? `${modelText}\n\n${summary}` : summary };
+    }
+    if (!modelText) return finish(refusal ?? (runtimeState.didMutateCart
       ? "Your cart changed. Review the cart and ask for a new preview."
-      : "I couldn't finish that request. Please try again.");
+      : "I couldn't finish that request. Please try again."));
     const totalTokens = totalPromptTokens + totalCompletionTokens;
     const usage: UsageTelemetry = {
       provider: activeProvider,
