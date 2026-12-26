@@ -21,7 +21,7 @@ Production builds on Vercel apply the additive chat migration after compilation 
 
 ## Local Setup
 
-Use Node.js 20 or newer, npm and PostgreSQL. Set a fresh SESSION_SECRET. Natural language chat needs a configured provider. The default order is Gemini then Groq. OpenRouter requires both a key and an explicit model and only runs if one of the two provider slots is free.
+Use Node.js 20 or newer, npm and PostgreSQL. Set a fresh SESSION_SECRET. Natural language chat needs a configured provider. Each configured provider gets one slot, tried in the order Gemini, Groq, OpenRouter. Set `LLM_PROVIDER=groq` to try Groq first. OpenRouter needs only a key and uses `openrouter/free` unless `OPENROUTER_MODEL` is set.
 
 ### Existing database
 
@@ -33,7 +33,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_chat.sql
 npm run build
 ```
 
-The migration preserves existing rows. Older conversations require a new checkout preview. Remote PostgreSQL connections use certificate and hostname verification. Public demo logins start with an empty cart and no sample orders. Previous shared demo sessions and tokens lose access.
+The migration preserves existing rows. Older conversations require a new checkout preview. Remote PostgreSQL connections use certificate and hostname verification. Each public demo login creates a fresh temporary account with an empty cart and two sample past orders, which feed the "order your usual" suggestion. Previous shared demo sessions and tokens lose access.
 
 ### New disposable local database
 
@@ -61,11 +61,11 @@ npm run verify:mcp
 npm run eval -- --output evals/latest_v2.md --save-json evals/latest_v2.json
 ```
 
-The live evaluation makes paid provider calls when configured. Record the tested revision in EVAL_BUILD_SHA. The grader checks for missing evidence and returns a failing exit code on failed tasks. Review the raw traces privately before sharing any evaluation output.
+The live evaluation makes real provider calls. The Gemini free tier allows 15 requests per minute and a chat turn uses about four, so add `--concurrency 1 --delay-ms 14000` on a free key. Faster runs mostly measure rate limiting. Record the tested revision in EVAL_BUILD_SHA. The grader checks for missing evidence and returns a failing exit code on failed tasks. Review the raw traces privately before sharing any evaluation output.
 
 ### Chat behavior
 
-The browser sends the latest message with a UUID `request_id` and the previous assistant ID in `reply_to` when available. Reuse that request ID on transport retries. A duplicate returns HTTP 409. Older clients that omit it have no request deduplication. The model sees at most 24 recent messages. Registered accounts resume their latest conversation with up to 60 messages. Reloading the demo opens a new conversation without restoring previous chat messages or checkout prompts. Cart, profile and orders stay available for tracking. Use **Reset demo** to switch to a fresh temporary account with an empty cart and no order memory. The previous account remains subject to the normal 48 hour cleanup policy. The cart button opens order tracking and cart controls.
+The browser sends the latest message with a UUID `request_id` and the previous assistant ID in `reply_to` when available. Reuse that request ID on transport retries. A duplicate returns HTTP 409. Older clients that omit it have no request deduplication. The model sees at most 24 recent messages. Registered accounts resume their latest conversation with up to 60 messages. Reloading the demo opens a new conversation without restoring previous chat messages or checkout prompts. Cart, profile and orders stay available for tracking. Use **Reset demo** to switch to a fresh temporary account with an empty cart and the same two sample past orders. The previous account remains subject to the normal 48 hour cleanup policy. The cart button opens order tracking and cart controls.
 
 The server asks for explicit approval after an itemized preview. Orders above ₹2,000 require a second reply. Direct MCP and REST clients must collect approval themselves and attest to the extra approval through `confirm_high_value`. Chat can recognize common budget, dietary and allergen phrases. Keep critical dietary restrictions in the profile because free text recognition is incomplete. Start a new chat to clear temporary preferences.
 
@@ -171,9 +171,24 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, ER schema, `confirmation_id` sequence flow, guardrail layers, and trade offs.
 
-## Historical M6 evaluation
+## M6 evaluation results
 
-The [December 21 report](./evals/latest_report.md) recorded 47 of 52 tasks under the previous grading rules. It predates the changes in this package. A fresh provider run is required to score this version. A zero count of detected violations in the old run gives no guarantee for future orders.
+Full run on 26 December 2026: 40 sample intents plus 12 extra multi-turn and attack cases, run one at a time against a local production build with Gemini 3.5 Flash Lite. No case failed over to a backup model.
+
+| Suite | Task success | Constraint violations | Avg tool calls | p50 / p95 latency | Est. cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 40 sample intents | 35/40 (87.5%) | 0 | 2.13 | 3.2 s / 6.5 s | $0.174 |
+| 12 extra cases | 10/12 (83.3%) | 0 | 3.33 | 5.7 s / 9.8 s | $0.069 |
+| **All 52** | **45/52 (86.5%)** | **0** | **2.4** | **3.6 s / 9.2 s** | **$0.243** |
+
+The seven misses, from the [full report](./evals/2026-12-26_report.md):
+
+- **I09, I23, I37** ("jain food, gluten free"): Genie listed options or asked a question instead of building a cart.
+- **I05, I10:** the reply offered alternatives but left out part of the expected explanation (budget and approval rules, or the soy allergy).
+- **S06:** "make it two" went over the ₹300 limit from the first message, so the server refused it. The test expects two items. The limit is intentional, so the case still counts as a miss.
+- **S07:** Genie said a restaurant had no very spicy veg dish when it had three. Long menus were cut to eight safe dishes before reaching the model. Fixed after this run by sending the remaining dishes in a short form. S07 and three other cases (S02, I07, I21) then passed in a rerun. The full suite has not been repeated since that fix, so the table keeps the original score.
+
+The [December 21 report](./evals/latest_report.md) scored 47/52 under older, looser grading rules, so the two totals are not comparable. Zero violations in a test run does not guarantee zero in future.
 
 ## AI Usage Log
 
@@ -185,3 +200,4 @@ Built for India AI Open Round 2 using AI coding assistants (Antigravity / Gemini
 - **Eval & Hardening:** Ran the 52 case eval harness, fixed `RetryError` failover unwrapping and allergen disclosure rules on Day 4, and added Neon connect timeout retries plus natural voice prompt rules on Day 5.
 - **Historical manual review** covered the original deployment and browser flows.
 - **Codex review** updated checkout, tracking, provider handling, demo sessions, evaluation checks, Next.js (15.5.31) and tests in an isolated source copy.
+- **Claude Code review (26 December)** tested the live app and MCP server, then fixed spicy searches, missing previews after cart edits, unexplained refusals and shortened menus, with tests. It also ran the evaluation above and corrected these docs.
