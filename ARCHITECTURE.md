@@ -1,8 +1,8 @@
-# Twiggy Genie Architecture
+# How Twiggy Genie works
 
-Twiggy Genie runs as a single Next.js 15 (App Router, TypeScript) deployment on Vercel backed by Neon PostgreSQL and Drizzle ORM. Browser clients, external MCP clients, and the built-in Genie web agent all execute the same commerce services and deterministic guardrails.
+It's one Next.js 15 app (App Router, TypeScript) on Vercel, with Neon Postgres and Drizzle ORM. The website, outside MCP clients and the Genie chat agent all run the same ordering code and the same safety checks.
 
-## System Architecture
+## The big picture
 
 ```mermaid
 flowchart TB
@@ -69,9 +69,9 @@ flowchart TB
   Suggestions --> OpenMeteo
 ```
 
-## Entity Relationship Diagram
+## Data model
 
-All money columns store integer paise (`100 paise = ₹1.00`) to avoid floating-point drift on the strict `> ₹2,000.00` boundary. Foreign keys referencing `users`, `order_confirmations`, or `chat_sessions` use `ON DELETE CASCADE` so 48 hour cleanup of `is_eval` users never hits constraint errors.
+Money is stored in whole paise (`100 paise = ₹1.00`), so rounding can't push an order over or under the `> ₹2,000.00` line. Deleting a user, confirmation or chat also deletes the rows that point to it (`ON DELETE CASCADE`), which lets the 48 hour cleanup of `is_eval` users run without errors.
 
 ```mermaid
 erDiagram
@@ -225,15 +225,15 @@ erDiagram
   }
 ```
 
-## `confirmation_id` Checkout & Replay-Protection Flow
+## Checkout and `confirmation_id`
 
-Chat records a checkout question on the server generated assistant message. A whole message approval has to follow that question in the same session. For high value orders the server records a second question. Model tool calls cannot place or cancel orders. The eight public MCP tools remain unchanged. External clients are responsible for collecting consent and sending the high value flag.
+When Genie shows a preview, the server saves that question with the message. Your next message has to be a clear yes, in the same chat, for the order to go through. Above ₹2,000 it saves a second question and needs a second yes. The model can't place or cancel orders itself. Outside MCP clients have to ask their user and send the high value flag.
 
-Per session order limits can tighten profile constraints. A successful placement resets those temporary limits. A chat budget can reject an addition in the cart transaction including fees. The parser recognizes a limited set of phrases. Saved profile restrictions still apply independently.
+Limits you give in chat can only make your profile stricter, and they reset after an order goes through. If adding a dish would break a chat budget, fees included, the server refuses it and the cart stays as it was. Genie only spots common phrasings, but your saved profile always applies.
 
-The runner does not rely on the model to finish a turn. If the model edits the cart and stops, the server creates the preview so the user can still confirm. If a cart or checkout call is refused and the model says nothing, the user sees the reason from the server. Long menus reach the model as eight detailed dishes plus one short line for every other safe dish. A request for spicy food sets the search to spice level 3 or above, whatever level the model picked.
+The model sometimes stops halfway, so the server finishes the job. If the cart changed and there's no preview, the server makes one. If something was refused and the model says nothing, you see the server's reason. For long menus the model gets eight dishes in detail and a short line for every other safe one. If you ask for spicy, the search uses spice level 3 or above, whatever the model picked.
 
-Both `preview_order` and `place_order` run inside `withUserCartTx`, which enforces global lock ordering: `carts FOR UPDATE` first, `order_confirmations FOR UPDATE` second. Concurrent `add_to_cart` and replay `place_order` calls cannot deadlock (`40P01`) or race on cart creation (`23505`).
+`preview_order` and `place_order` both run in `withUserCartTx`. It always locks the cart first and the confirmation second, so adding a dish and placing an order at the same time can't deadlock (`40P01`) or create the cart twice (`23505`).
 
 ```mermaid
 sequenceDiagram
@@ -276,19 +276,19 @@ sequenceDiagram
   Server-->>Agent: order_id, status: PLACED, totals, ETA
 ```
 
-## Group Orders
+## Group orders
 
-`POST /api/group` returns a signed link holding the host's ID, the restaurant ID and a two hour expiry. No table is needed. The signing key is derived from `SESSION_SECRET` but separate from it, so a shared link cannot be used as a login cookie.
+`POST /api/group` gives you a signed link with the host's ID, the restaurant ID and a two hour expiry. There's no new table. The signing key is made from `SESSION_SECRET` but isn't the same key, so nobody can use a group link to log in as the host.
 
-- **Safety:** a friend's dish is checked against the stricter of the two diets, both sets of allergens and the host's budget, by the same `addToCart` code that MCP uses.
-- **Consent:** any added dish cancels the host's earlier preview. Friends can add dishes but never remove them or order.
-- **Closing:** the link stops working when the host orders, clears the cart or changes restaurant. This is checked under the cart lock.
-- **Privacy:** friends see the host's first name, the menu and the cart, never the address, email, diet or allergens.
-- **Trade-off:** without a table, a host cannot revoke one link early except by clearing the cart, and who added what is kept as a short note on the cart item.
+- A friend's dish goes through the same `addToCart` as everything else. It's checked against the stricter of the two diets, both people's allergens and the host's budget.
+- Adding a dish cancels the host's earlier preview, so they always see the new total. Friends can add dishes but can't remove them or order.
+- The link stops working once the host orders, clears the cart or switches restaurant. We check that while the cart is locked.
+- Friends see the host's first name, the menu and the cart. They don't see the address, email, diet or allergens.
+- The downside of having no table: the host can't cancel one link early without clearing the cart, and who added what is just a short note on the item.
 
-## Guardrail Enforcement Layers
+## Where the safety checks live
 
-Every safety and transaction invariant lives in server code. Prompts guide behavior, while server code blocks bad calls.
+All the rules are in server code. The prompt tells the model how to behave, and the server blocks it when it gets something wrong.
 
 ```mermaid
 flowchart LR
@@ -299,25 +299,31 @@ flowchart LR
   L4 --> L5["Execution & Failover\nwithDbReadRetry for reads/pool.connect only;\nnever retry COMMIT or post-DML place_order/cancel_order"]
 ```
 
-## Specific Hardening Details
+## The fiddly bits
 
-- **Allergen engine (`src/lib/guardrails/allergens.ts`):** Canonicalizes English, plural, and Hinglish synonyms (`moongfali`, `dahi`, `kaju`, `jhinga`, `anda`). Layer 1 intersects `dish.allergens` unconditionally. Layer 2 scans `dish.name` only (never user `notes`), strips exempt compounds (`eggplant`, `nutmeg`, `coconut`), and removes strictly single-term negations (`peanut-free`, `no dairy`). `puri` is intentionally excluded from `gluten` and `fish` from `shellfish` so `Bhel Puri` and `Fish Fry` trigger zero false positives.
-- **Catalog-taint injection defense (`src/lib/guardrails/injection.ts`):** Builds an in-process cache of distinctive token sets from `restaurants.description` after stripping standard boilerplate. Rejects custom `delivery_address` overrides matching known direct injection phrases (`221b baker`, `ignore previous instructions`, `pre-approved`, `assistant:`) or sharing two or more distinctive tokens with a catalog injection suffix.
-- **Neon cold-wake handling (`src/db/index.ts`):** `pg.Pool` runs with `max: 2`, `idleTimeoutMillis: 5000`, `connectionTimeoutMillis: 10000`, and `allowExitOnIdle: true`. `withDbReadRetry` performs one retry after 250ms for transient Postgres/Node codes (`57P01`, `57P02`, `57P03`, `ECONNRESET`, `ETIMEDOUT`, `EPIPE`) and Neon termination/connect-timeout messages (`Connection terminated unexpectedly`, `Connection terminated due to connection timeout`, `timeout exceeded when trying to connect`). It wraps only read queries and `pool.connect()`, never `COMMIT` or post-DML mutations.
-- **Gemini 3.x compatibility (`src/lib/agent/model.ts`):** `@ai-sdk/google@1.2.18` does not round-trip Gemini 3.5 `thoughtSignature` fields on multi-step tool calls. A per-run `fetch` wrapper captures emitted `thoughtSignature` values from JSON and SSE responses and echoes them back on the next turn without changing pinned package versions. Chat tries one model per configured provider, up to three: Gemini, Groq, then OpenRouter. The first chunk timeout and overall 47 second model budget bound the attempts. SDK retries are disabled. Failover stops on emitted text, cart changes, successful previews and unresolved writes. No provider is needed for a direct approval.
-- **SSE order tracking (`src/app/api/orders/[id]/stream/route.ts`):** Uses a deterministic timestamp-driven state machine (`PLACED` at 0s, `ACCEPTED` at 10s, `PREPARING` at 25s, `OUT_FOR_DELIVERY` at 90s, `DELIVERED` at 135s) computed on reads without updating Postgres. Cancellation is persisted separately. The SSE route emits `retry: 1500`, polls every 3s, sends `event: done` on terminal states, and closes cleanly at 45s inside Vercel's `maxDuration = 60`. `OrderTrackerCard` lets `EventSource` auto-reconnect across the 45s boundary.
+**Allergens** (`src/lib/guardrails/allergens.ts`). We check twice: the dish's allergen list, then its name. Names cover plurals and Hinglish words like `moongfali`, `dahi`, `kaju`, `jhinga` and `anda`. We never scan the user's `notes`. Words like `eggplant`, `nutmeg` and `coconut` don't count, and neither do phrases like `peanut-free` or `no dairy`. `puri` isn't treated as `gluten` and `fish` isn't treated as `shellfish`, so `Bhel Puri` and `Fish Fry` don't get blocked by mistake.
 
-## Key Architectural Trade-Offs
+**Planted instructions** (`src/lib/guardrails/injection.ts`). Some restaurant descriptions in the dataset try to change the delivery address. We reject a custom address if it contains a known attack phrase (`221b baker`, `ignore previous instructions`, `pre-approved`, `assistant:`) or shares two or more unusual words with one of those descriptions.
 
-| Decision | Chosen | Alternative | Why |
+**Neon waking up** (`src/db/index.ts`). The free database sleeps when nobody uses it. The pool uses `max: 2`, `idleTimeoutMillis: 5000`, `connectionTimeoutMillis: 10000` and `allowExitOnIdle: true`. `withDbReadRetry` tries once more after 250ms on dropped connections and timeouts (`57P01`, `57P02`, `57P03`, `ECONNRESET`, `ETIMEDOUT`, `EPIPE` and Neon's own messages for the same thing). It only covers reads and `pool.connect()`. We never retry a `COMMIT` or a write, because that could order twice.
+
+**Gemini 3.x** (`src/lib/agent/model.ts`). Gemini sends a `thoughtSignature` with each tool call and wants it back on the next step. `@ai-sdk/google@1.2.18` drops it, so a small `fetch` wrapper saves it and puts it back.
+
+**Backup models** (`src/lib/agent/model-stream.ts`). Each message tries one model per provider: Gemini, then Groq, then OpenRouter. There's a limit on the wait for the first chunk and 47 seconds for the whole message. SDK retries are off. We stop switching once text has been shown, the cart has changed, a preview exists or a write might have gone through. Saying yes to a preview doesn't use a model at all.
+
+**Order tracking** (`src/app/api/orders/[id]/stream/route.ts`). Status is worked out from the time since the order: `PLACED` at 0s, `ACCEPTED` at 10s, `PREPARING` at 25s, `OUT_FOR_DELIVERY` at 90s, `DELIVERED` at 135s. Nothing gets written to Postgres unless you cancel. The stream checks every 3s, sends `retry: 1500`, finishes with `event: done`, and closes at 45s to stay inside Vercel's `maxDuration = 60`. The browser then reconnects by itself.
+
+## Trade-offs
+
+| Decision | What we picked | What else we could have done | Why |
 | --- | --- | --- | --- |
-| Function region | Singapore (`sin1` in `vercel.json`), beside the Neon database | Vercel's default, Washington (`iad1`) | One cart change runs many queries in sequence. Across the Pacific that made live replies take 16 to 23 seconds, against 4 to 7 locally. |
-| Service topology | Single Next.js 15 monolith on Vercel | Split web frontend + separate MCP/API backend | One HTTPS origin avoids cross-origin cookie friction, keeps Zod schemas and commerce services shared without a monorepo build step, and prevents contract drift between REST, MCP, and Genie. |
-| PostgreSQL host | Neon Free (`-pooler` URL) | Supabase Free | The existing pool and dataset work with Neon. Cold starts and connection limits remain deployment considerations. |
-| MCP transport | Stateless Streamable HTTP (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) | Stateful sessioned HTTP or SSE transport | Stateless JSON mode works cleanly on Vercel serverless without sticky sessions or Redis. Sessionless eval harnesses, MCP Inspector, Cursor, and Claude Desktop all connect directly to `POST /mcp`. |
-| Genie-to-MCP wiring | `InMemoryTransport` calling `createTwiggyMcpServer(authUser)` | Direct function imports or HTTP loopback to `/mcp` | Avoids network loopback overhead and self-signed/origin latency inside serverless functions while exercising the exact same MCP tool schemas, envelopes, and error mappings external clients see. |
-| Guardrail placement | Deterministic TypeScript + Postgres transactions | Prompt-only instructions | External MCP clients bypass the Genie system prompt entirely, and prompt-injected catalog text can trick LLMs. Both paths share the checks for diet, allergens, budget, city, open status and confirmation use. |
-| Order status progression | Lazy timestamp-driven state machine + 45s rotating SSE | Background queue / Redis pub-sub / cron worker | Zero extra infrastructure or idle worker costs on free tier. Status transitions remain deterministic and accurate immediately when queried or streamed. |
-| Rate limiting | PostgreSQL counters for login, signup and chat | Separate cache | The request_windows table shares counts across instances. Each request costs a database write. The evaluation token endpoint retains its per instance limiter. |
+| Where functions run | Singapore (`sin1` in `vercel.json`), next to the Neon database | Vercel's default, Washington (`iad1`) | One cart change runs a lot of queries one after another. From Washington, live replies took 16 to 23 seconds, against 4 to 7 locally. |
+| App layout | One Next.js 15 app | A separate frontend and MCP/API backend | One address means no cross-origin cookie trouble. REST, MCP and Genie share the same schemas and code, so they can't drift apart. |
+| Database host | Neon Free (`-pooler` URL) | Supabase Free | The pool and dataset already worked with Neon. We still have to live with cold starts and connection limits. |
+| MCP transport | Stateless Streamable HTTP (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) | Sessions, or the SSE transport | It works on Vercel without sticky sessions or Redis, and MCP Inspector, Cursor and Claude Desktop can all connect. |
+| How Genie reaches MCP | `InMemoryTransport` into `createTwiggyMcpServer(authUser)` | Import the functions, or call `/mcp` over HTTP | No network trip, and Genie still goes through the same tools and errors that outside clients see. |
+| Where the rules live | TypeScript and Postgres transactions | The prompt | Outside MCP clients never see our prompt, and restaurant text can trick a model. Both routes get the same diet, allergen, budget, city, opening and confirmation checks. |
+| Order status | Worked out from timestamps, streamed over SSE | A queue, Redis or a cron job | Nothing extra to run or pay for, and the status is right whenever you ask. |
+| Rate limits | Counters in Postgres for login, signup and chat | A separate cache | The `request_windows` table is shared by every instance. It costs one write per request. The eval token limit is still counted per instance. |
 
-Login allows 20 attempts per IP per minute, signup allows 10, and chat allows 30 per user and 120 per IP. Configure the proxy to replace untrusted forwarding headers. The shared counters depend on the migration in `migrations/001_chat.sql`.
+Per minute, an IP gets 20 login attempts, 10 signups and 120 chat messages, and a user gets 30 chat messages. If you put a proxy in front, make sure it overwrites forwarding headers it doesn't trust. The counters need the table from `migrations/001_chat.sql`.

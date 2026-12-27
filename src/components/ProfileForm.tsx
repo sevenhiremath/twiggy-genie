@@ -75,7 +75,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
     if (budgetText.trim().length > 0) {
       const parsed = Number(budgetText.trim());
       if (!Number.isFinite(parsed) || parsed <= 0) {
-        setSaveError("Budget must be a positive number or left blank.");
+        setSaveError("Enter a budget above 0, or leave it blank.");
         setSaving(false);
         return;
       }
@@ -97,7 +97,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
       });
       const body = await res.json();
       if (!res.ok || !body.ok) {
-        setSaveError(body?.error?.message ?? "Failed to update profile.");
+        setSaveError(body?.error?.message ?? "Couldn't save your profile. Please try again.");
         return;
       }
       setUser(body.data.user as SerializedUserProfile);
@@ -108,7 +108,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
         `Profile saved.${clearedNote} Active confirmations were invalidated.`
       );
     } catch {
-      setSaveError("Network error while saving profile.");
+      setSaveError("Can't reach the server. Check your connection and save again.");
     } finally {
       setSaving(false);
     }
@@ -121,13 +121,13 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
       const res = await fetch("/api/profile/token", { method: "POST" });
       const body = await res.json();
       if (!res.ok || !body.ok) {
-        setMintError(body?.error?.message ?? "Failed to mint MCP token.");
+        setMintError(body?.error?.message ?? "Couldn't create a token. Please try again.");
         return;
       }
       setMintedToken(body.data.token as string);
       setMintedExpiresAt(body.data.expires_at as string);
     } catch {
-      setMintError("Network error while minting token.");
+      setMintError("Can't reach the server. Check your connection and try again.");
     } finally {
       setMinting(false);
     }
@@ -245,7 +245,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
             </select>
             {city !== user.city && (
               <p className="mt-1 text-[11px] text-amber-700">
-                Changing city will clear your current cart.
+                Heads up: changing city clears your cart.
               </p>
             )}
           </div>
@@ -300,7 +300,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
 
         <div>
           <label className="block text-xs font-medium text-stone-700 mb-2">
-            Allergens (hard-blocked across REST, MCP, and Genie)
+            Allergens (matching dishes are always blocked)
           </label>
           <div className="flex flex-wrap gap-2">
             {COMMON_ALLERGENS.map((token) => {
@@ -372,7 +372,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
         </div>
       </form>
 
-      {user.is_eval ? <p className="text-sm text-stone-600">Create a personal account to mint an MCP token.</p> : (
+      {user.is_eval ? <p className="text-sm text-stone-600">Sign up for your own account to create an MCP token.</p> : (
       <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
         <div className="flex items-start justify-between gap-4 pb-3 border-b border-stone-100">
           <div className="flex items-center gap-2">
@@ -412,7 +412,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-emerald-800">
-                Token minted (copy now — shown once)
+                Here’s your token. Copy it now, we only show it once.
               </span>
               {mintedExpiresAt && (
                 <span className="text-[11px] text-emerald-700">

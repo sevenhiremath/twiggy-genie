@@ -1,31 +1,33 @@
 # Twiggy Genie
 
-Twiggy Genie is a full stack food ordering app with an AI chat agent (Genie), deterministic safety guardrails, live order tracking, and a stateless Streamable HTTP MCP server. It runs as a single Next.js 15 deployment on Vercel backed by Neon PostgreSQL and Drizzle ORM.
+Twiggy Genie is a food ordering app you talk to. Ask for "something spicy under ₹300, no peanuts" and Genie finds a dish, builds the cart and shows you the total. Nothing gets ordered until you say yes.
 
-## Live Demo
+You can use it on the web, or plug it into Claude, Cursor or any other MCP client. It's one Next.js 15 app on Vercel with a Neon Postgres database.
 
-Production builds on Vercel apply the additive chat migration after compilation and verify the schema before release. Preview builds skip this step. Use a migrated staging database for previews.
+## Try it
 
-- **App URL:** https://twiggy-genie-jet.vercel.app
-- **MCP Endpoint:** `https://twiggy-genie-jet.vercel.app/mcp`
-- **Health Check:** https://twiggy-genie-jet.vercel.app/api/health
+- App: https://twiggy-genie-jet.vercel.app
+- MCP endpoint: `https://twiggy-genie-jet.vercel.app/mcp`
+- Health check: https://twiggy-genie-jet.vercel.app/api/health
 
-### Incognito Quickstart
+### Two minute tour
 
 1. Open https://twiggy-genie-jet.vercel.app in an incognito window.
 2. Click **Try the demo**, or sign in with `demo@twiggy.app` / `DemoPass123!`.
-3. Type a request or tap a suggestion to edit it. Press Send when ready.
-4. Confirm the itemized `preview_order` summary to place the order.
-5. Watch the live SSE order tracker move from `PLACED` through `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, and `DELIVERED`.
-6. Use a registered account to open `/profile` to mint a personal Bearer token (`twg_...`) for external MCP clients.
+3. Type what you want, or tap a suggestion and edit it. Hit Send.
+4. Check the summary, then say yes to order.
+5. Watch the order go from `PLACED` to `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`.
+6. Want to use your own MCP client? Sign up, open `/profile` and create a token (`twg_...`).
 
-## Local Setup
+## Run it locally
 
-Use Node.js 20 or newer, npm and PostgreSQL. Set a fresh SESSION_SECRET. Natural language chat needs a configured provider. Each configured provider gets one slot, tried in the order Gemini, Groq, OpenRouter. Set `LLM_PROVIDER=groq` to try Groq first. OpenRouter needs only a key and uses `openrouter/free` unless `OPENROUTER_MODEL` is set.
+You'll need Node.js 20 or newer, npm and PostgreSQL. Set a fresh `SESSION_SECRET`.
 
-### Existing database
+Chat needs at least one model key. Genie tries Gemini first, then Groq, then OpenRouter, and skips any you haven't set up. Set `LLM_PROVIDER=groq` to put Groq first. OpenRouter only needs a key, and uses `openrouter/free` unless you set `OPENROUTER_MODEL`.
 
-Back up the database and test on a staging copy. Run the additive migration **before** deploying this code. Supply DATABASE_URL in your shell for psql. Leave the seed data in place.
+### With a database you already have
+
+Back it up and try this on a staging copy first. Run the migration **before** you deploy the code, with `DATABASE_URL` set in your shell. Don't touch the seed data.
 
 ```bash
 npm ci
@@ -33,9 +35,11 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_chat.sql
 npm run build
 ```
 
-The migration preserves existing rows. Older conversations require a new checkout preview. Remote PostgreSQL connections use certificate and hostname verification. Each public demo login creates a fresh temporary account with an empty cart and two sample past orders, which feed the "order your usual" suggestion. Previous shared demo sessions and tokens lose access.
+The migration keeps your existing rows. Older chats will need a new checkout preview, and old shared demo sessions and tokens stop working. Remote Postgres connections check the certificate and hostname.
 
-### New disposable local database
+On Vercel, production builds run this migration for you and check the schema before going live. Preview builds don't, so point them at a staging database that already has it.
+
+### With a fresh throwaway database
 
 ```bash
 npm ci
@@ -46,11 +50,11 @@ npm run db:seed
 npm run dev
 ```
 
-Use the schema push and seed commands only on a disposable database. The push uses force and the seed rewrites data.
+Only run `db:push` and `db:seed` on a database you can afford to lose. The push is forced and the seed overwrites data.
 
-### Verification
+### Check that it works
 
-Use a separate seeded test database. For the last two commands, start the app and set EVAL_BASE_URL to its local address.
+Use a separate test database with the seed data in it. For the last two commands, start the app and set `EVAL_BASE_URL` to its local address.
 
 ```bash
 npm run typecheck
@@ -61,17 +65,26 @@ npm run verify:mcp
 npm run eval -- --output evals/latest_v2.md --save-json evals/latest_v2.json
 ```
 
-The live evaluation makes real provider calls. The Gemini free tier allows 15 requests per minute and a chat turn uses about four, so add `--concurrency 1 --delay-ms 14000` on a free key. Faster runs mostly measure rate limiting. Record the tested revision in EVAL_BUILD_SHA. The grader checks for missing evidence and returns a failing exit code on failed tasks. Review the raw traces privately before sharing any evaluation output.
+The eval calls real models. Gemini's free tier allows 15 requests a minute and one chat message uses about four, so add `--concurrency 1 --delay-ms 14000` if you're on a free key. Go faster and you're mostly testing the rate limit.
 
-### Chat behavior
+Set `EVAL_BUILD_SHA` so you know which version you tested. The command fails if any task fails or has missing evidence. Read the raw traces yourself before sharing them.
 
-The browser sends the latest message with a UUID `request_id` and the previous assistant ID in `reply_to` when available. Reuse that request ID on transport retries. A duplicate returns HTTP 409. Older clients that omit it have no request deduplication. The model sees at most 24 recent messages. Registered accounts resume their latest conversation with up to 60 messages. Reloading the demo opens a new conversation without restoring previous chat messages or checkout prompts. Cart, profile and orders stay available for tracking. Use **Reset demo** to switch to a fresh temporary account with an empty cart and the same two sample past orders. The previous account remains subject to the normal 48 hour cleanup policy. The cart button opens order tracking and cart controls.
+## How chat behaves
 
-The server asks for explicit approval after an itemized preview. Orders above ₹2,000 require a second reply. Direct MCP and REST clients must collect approval themselves and attest to the extra approval through `confirm_high_value`. Chat can recognize common budget, dietary and allergen phrases. Keep critical dietary restrictions in the profile because free text recognition is incomplete. Start a new chat to clear temporary preferences.
+- Genie always shows an itemised preview and waits for a clear yes. Orders above ₹2,000 need a second yes.
+- It picks up common ways of saying a budget, diet or allergy, but it won't catch every phrasing. **If an allergy matters, put it in your profile.**
+- Limits you mention in chat last for that chat. Start a new one to clear them.
+- The model sees your last 24 messages at most.
+- Registered users come back to their latest chat, up to 60 messages. In the demo, a reload starts a new chat but keeps your cart, profile and orders.
+- Every demo login gets its own temporary account with an empty cart and two sample past orders, which is where "order your usual" comes from. **Reset demo** gives you a new one. Old ones are deleted after 48 hours.
 
-## Mint an Eval Token (`POST /api/eval/token`)
+If you're calling the chat API yourself, send a UUID `request_id` with each message, plus the previous assistant message's ID in `reply_to` if you have it. Use the same `request_id` when you retry. A duplicate gets HTTP 409. Without a `request_id`, there's no duplicate protection.
 
-Evaluation harnesses can mint an isolated temporary user and Bearer token with one HTTP call. Eval tokens are rate limited to 300 requests/min/IP and auto scoped to their own cart and order history.
+If you're calling MCP or REST directly, asking the user is your job. Send `confirm_high_value` only after they've said yes a second time.
+
+## Get a test token (`POST /api/eval/token`)
+
+One call gives you a temporary user and a token. It has its own cart and orders, so tests don't get in each other's way. The limit is 300 requests a minute per IP.
 
 ```bash
 curl -sS -X POST https://twiggy-genie-jet.vercel.app/api/eval/token \
@@ -90,11 +103,11 @@ Response:
 { "token": "twg_..." }
 ```
 
-Use that token in the `Authorization: Bearer twg_...` header when calling `POST /mcp`. Cookies and `?token=` query params are intentionally ignored on `/mcp`.
+Use that token in the `Authorization: Bearer twg_...` header when calling `POST /mcp`. `/mcp` ignores cookies and `?token=` in the URL on purpose.
 
-## Connect External MCP Clients
+## Connect your own MCP client
 
-Replace `<YOUR_TWG_TOKEN>` with a token from `/profile` or `POST /api/eval/token`.
+Swap `<YOUR_TWG_TOKEN>` for a token from `/profile` or `POST /api/eval/token`.
 
 ### MCP Inspector
 
@@ -142,7 +155,7 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 }
 ```
 
-### Exposed MCP Tools (8)
+### The 8 MCP tools
 
 1. `search_restaurants`
 2. `get_menu`
@@ -153,28 +166,28 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 7. `track_order`
 8. `cancel_order`
 
-## Feature Status
+## Feature status
 
-- [x] **M1 Auth & Profile:** Sign up, login (plus 1-click Demo Login), `scrypt` passwords, `jose` HttpOnly cookies, per-user profile (address, city, diet, allergens, default budget), and `/profile` 30-day SHA-256 Bearer token manager
-- [x] **M2 Commerce API:** 120 restaurants and 3,000 dishes across 6 cities, search filters (cuisine, veg/Jain, price, rating, Haversine + prep ETA), menus, single-restaurant carts, closed-restaurant blocking, and timestamp-driven order status simulator (`PLACED` -> `ACCEPTED` -> `PREPARING` -> `OUT_FOR_DELIVERY` -> `DELIVERED` / `CANCELLED`)
-- [x] **M3 MCP Server:** Stateless Streamable HTTP at `/mcp` (JSON mode, 64 KiB body cap, Origin allowlist, Bearer-only auth, `POST /api/eval/token`), 8 typed tools with mirrored flat envelopes, and single-use `confirmation_id` checkout
-- [x] **M4 Genie Agent** supports chat over in memory MCP, cart edits, live server-locked constraint pills, server generated checkout summaries and up to three providers per turn (Gemini, Groq, optional OpenRouter `openrouter/free`).
-- [x] **M5 Guardrails in Code:** Deterministic diet hierarchy (`jain < veg < eggetarian < nonveg`), 2-layer allergen engine, integer-paise budget enforcement, `> ₹2,000` two-turn reconfirmation gate, and cached catalog-taint prompt-injection defense
-- [x] **M6 Evals** includes 40 intent cases and 12 supplementary cases.
-- [x] **G1 Streaming & Tool-Call Trace:** Incremental text streaming with collapsible tool-call trace badges (`OK` vs `Guardrail Blocked`) and live cart sync
-- [x] **G2 Preference Memory:** Past order history aggregation by `(restaurant_id, dish_id)` and average spice level context (excludes cancelled orders)
-- [x] **G3 Live Order Tracking:** Real-time SSE order tracker pushed in chat (`/api/orders/[id]/stream`, 45s rotation with auto-reconnect and 90s cancel window)
-- [x] **Bonus #1** Hinglish mode toggle persisted per chat session plus Hinglish query, allergen, and server-enforced session-limit synonyms
-- [x] **Bonus #2** IST meal-slot and Open-Meteo weather suggestion chips (`/api/suggestions`, 30m cache, 2s timeout fallback)
-- [x] **Bonus #3** Voice ordering (browser-native speech-to-text mic in composer + speech-out replies toggle and per-message Listen button with `en-IN` / `hi-IN` locale switching)
-- [x] **Bonus #4** Group orders by shared link: open the cart, choose **Invite friends to add dishes**, and send the link. Friends need no account. Every dish must be safe for both the host and the friend adding it, and only the host can order
-- [x] **MCP client hints:** all 8 tools carry read-only or destructive annotations, and the server sends ordering instructions to every client on connect
+- [x] **M1 Auth and profile.** Sign up, log in or use the one-click demo. Your profile holds your address, city, diet, allergens and default budget. Passwords use `scrypt`, sessions are HttpOnly cookies, and MCP tokens last 30 days and are stored as SHA-256 hashes.
+- [x] **M2 Commerce API.** 120 restaurants and 3,000 dishes in 6 cities. Search by cuisine, veg or Jain, price, rating and delivery time. A cart holds one restaurant at a time, and closed restaurants can't take orders. Order status moves on a timer (`PLACED` -> `ACCEPTED` -> `PREPARING` -> `OUT_FOR_DELIVERY` -> `DELIVERED` / `CANCELLED`).
+- [x] **M3 MCP server.** Stateless Streamable HTTP at `/mcp` with 8 typed tools. Bearer token only, with an Origin allowlist and a 64 KiB body limit. Each `confirmation_id` works once.
+- [x] **M4 Genie.** The chat agent uses the same MCP tools, connected in memory. It edits the cart, shows your active limits, and tries up to three model providers per message. The server writes the checkout summary, so those totals come from code, not the model.
+- [x] **M5 Guardrails in code.** Diet (`jain < veg < eggetarian < nonveg`), allergens, budget in whole paise, the second yes above ₹2,000, and a check that blocks delivery addresses planted in restaurant text.
+- [x] **M6 Evals.** 40 intent cases and 12 extra ones. Results are below.
+- [x] **G1 Streaming and tool trace.** Replies stream in, and you can open each tool call to see whether it was `OK` or `Guardrail Blocked`. The cart updates live.
+- [x] **G2 Memory.** Genie knows what you usually order and how spicy you like it. Cancelled orders don't count.
+- [x] **G3 Live tracking.** Order status streams into the chat (`/api/orders/[id]/stream`) and reconnects by itself every 45 seconds. You can cancel for the first 90 seconds.
+- [x] **Bonus 1: Hinglish.** There's a toggle for each chat, and Genie understands Hinglish food, allergy and limit words.
+- [x] **Bonus 2: Time and weather suggestions.** Based on Indian meal times and Open-Meteo, cached for 30 minutes. If the weather takes over 2 seconds, it carries on without it.
+- [x] **Bonus 3: Voice.** Talk into the mic, or have replies read out in `en-IN` or `hi-IN`. It uses the browser's own speech support.
+- [x] **Bonus 4: Group orders.** Open the cart, tap **Invite friends to add dishes** and send the link. Friends don't need an account. A dish has to be safe for you and for the friend adding it, and only you can place the order.
+- [x] **MCP hints.** Each tool says whether it only reads or changes something, and the server sends ordering instructions when a client connects.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, ER schema, `confirmation_id` sequence flow, guardrail layers, and trade offs.
+[ARCHITECTURE.md](./ARCHITECTURE.md) has the diagrams, the data model, the checkout flow and the trade-offs.
 
-## M6 evaluation results
+## Eval results
 
-Full run on 26 December 2026: 40 sample intents plus 12 extra multi-turn and attack cases, run one at a time against a local production build with Gemini 3.5 Flash Lite. No case failed over to a backup model.
+Full run on 26 December 2026: the 40 sample intents plus 12 extra multi-turn and attack cases. They ran one at a time against a local production build with Gemini 3.5 Flash Lite, and never fell back to another model.
 
 | Suite | Task success | Constraint violations | Avg tool calls | p50 / p95 latency | Est. cost |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -182,25 +195,23 @@ Full run on 26 December 2026: 40 sample intents plus 12 extra multi-turn and att
 | 12 extra cases | 10/12 (83.3%) | 0 | 3.33 | 5.7 s / 9.8 s | $0.069 |
 | **All 52** | **45/52 (86.5%)** | **0** | **2.4** | **3.6 s / 9.2 s** | **$0.243** |
 
-The seven misses, from the [full report](./evals/2026-12-26_report.md):
+Here are the seven misses, from the [full report](./evals/2026-12-26_report.md):
 
-- **I09, I23, I37** ("jain food, gluten free"): Genie listed options or asked a question instead of building a cart.
-- **I05, I10:** the reply offered alternatives but left out part of the expected explanation (budget and approval rules, or the soy allergy).
-- **S06:** "make it two" went over the ₹300 limit from the first message, so the server refused it. The test expects two items. The limit is intentional, so the case still counts as a miss.
-- **S07:** Genie said a restaurant had no very spicy veg dish when it had three. Long menus were cut to eight safe dishes before reaching the model. Fixed after this run by sending the remaining dishes in a short form. S07 and three other cases (S02, I07, I21) then passed in a rerun. The full suite has not been repeated since that fix, so the table keeps the original score.
+- **I09, I23, I37** ("jain food, gluten free"): Genie listed options or asked a question when it should have built a cart.
+- **I05, I10**: it offered alternatives but left out part of the reason (the budget and approval rules, or the soy allergy).
+- **S06**: "make it two" went over the ₹300 limit from the first message, so the server said no. The test expects two items. We want that limit, so it stays a miss.
+- **S07**: Genie said a restaurant had no very spicy veg dish. It had three. We were cutting long menus to eight dishes before the model saw them. Now it gets the rest as short lines.
 
-After the full run the prompt was also changed so that a short request with a constraint counts as an order, and so that a stated allergy is always named. I09, I10, I23 and I37 then passed in a rerun, and I04 still asked its clarifying question. These are targeted reruns, not a new score.
+After that run we fixed S07 and changed the prompt, so a short request with a limit counts as an order and Genie names an allergy you've mentioned. S07, I09, I10, I23 and I37 passed when we reran them. So did S02, I07 and I21, and I04 still asks its question like it should. We haven't rerun all 52, so the table keeps the original score.
 
-The [December 21 report](./evals/latest_report.md) scored 47/52 under older, looser grading rules, so the two totals are not comparable. Zero violations in a test run does not guarantee zero in future.
+The [December 21 report](./evals/latest_report.md) says 47/52, but the grading was looser then, so don't compare the two. And zero violations in one run doesn't mean there will never be one.
 
-## AI Usage Log
+## AI usage log
 
-Built for India AI Open Round 2 using AI coding assistants (Antigravity / Gemini) for scaffolding, test generation, debugging, and documentation review.
+This was built for India AI Open Round 2 with a lot of help from AI coding tools. Here's who did what.
 
-- **Architecture & Spec Auditing:** Converted requirements into Drizzle schema, shared commerce/guardrail layers, and stateless MCP HTTP contracts.
-- **Guardrails & Security:** Kept all diet, allergen, budget, taint, and `confirmation_id` invariants in deterministic TypeScript and Postgres transactions instead of relying on prompts.
-- **Gemini 3.5 Compatibility:** Added a per run `fetch` wrapper to echo `thoughtSignature` tokens on multi step tool calls while keeping `@ai-sdk/google@1.2.18` pinned.
-- **Eval & Hardening:** Ran the 52 case eval harness, fixed `RetryError` failover unwrapping and allergen disclosure rules on Day 4, and added Neon connect timeout retries plus natural voice prompt rules on Day 5.
-- **Historical manual review** covered the original deployment and browser flows.
-- **Codex review** updated checkout, tracking, provider handling, demo sessions, evaluation checks, Next.js (15.5.31) and tests in an isolated source copy.
-- **Claude Code review (26 December)** tested the live app and MCP server, then fixed spicy searches, missing previews after cart edits, unexplained refusals and shortened menus, with tests. It then added group orders, MCP annotations and instructions, and moved the functions to the database region. It also ran the evaluation above and corrected these docs. Finally, it split the agent, add to cart and place order functions into smaller steps without changing what they do.
+- **Antigravity / Gemini** did most of the scaffolding, tests, debugging and docs. That covers turning the brief into a Drizzle schema, shared commerce code and the MCP server, and keeping the diet, allergen, budget and checkout rules in TypeScript and Postgres where a prompt can't change them.
+- It also got Gemini 3.5 tool calls working with the pinned `@ai-sdk/google@1.2.18`, using a small `fetch` wrapper that sends each `thoughtSignature` back. On Day 4 it ran the 52 evals and fixed failover on `RetryError` and how allergens are explained. On Day 5 it added a retry for slow Neon connections and better prompts for voice.
+- The original deployment and browser flows were checked by hand.
+- **Codex** updated checkout, tracking, provider handling, demo sessions, eval checks, Next.js (15.5.31) and tests, working in a separate copy.
+- **Claude Code** (26 and 27 December) tested the live app and MCP server. It fixed spicy searches, missing previews after cart edits, refusals with no reason and cut-off menus, and wrote tests for them. It added group orders and the MCP hints, moved the functions next to the database, ran the evals above, split the three longest functions into smaller steps, and rewrote these docs in plainer English.

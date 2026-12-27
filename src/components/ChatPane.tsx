@@ -435,7 +435,7 @@ export function ChatPane({
               className={`mic-btn inline-flex items-center justify-center transition-colors ${
                 isListening ? "listening" : ""
               }`}
-              title={isListening ? "Stop listening" : "Voice order (speak your request)"}
+              title={isListening ? "Stop listening" : "Order by voice"}
               aria-label={isListening ? "Stop voice input" : "Start voice input"}
               aria-pressed={isListening}
             >
@@ -624,7 +624,7 @@ export function ChatPane({
 
         {error && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-            {error.message || "Something went wrong while talking to Genie."}
+            {error.message || "Genie hit a problem. Please try again."}
           </div>
         )}
 
@@ -642,7 +642,7 @@ export function ChatPane({
       {messages.length > 0 &&
         activeLimits &&
         (activeLimits.diet || activeLimits.budget || (activeLimits.allergens && activeLimits.allergens.length > 0)) && (
-          <div className="limits-bar" aria-label="Server-enforced session constraints">
+          <div className="limits-bar" aria-label="Limits active in this chat">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
             <span>Server-locked:</span>
             {activeLimits.diet && (
@@ -666,7 +666,7 @@ export function ChatPane({
             className="voice-toggle"
             aria-pressed={voiceReplies}
             onClick={() => setVoiceReplies((prev) => !prev)}
-            title="Speak Genie replies aloud (en-IN / hi-IN)"
+            title="Read Genie’s replies aloud"
           >
             {voiceReplies ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             <span>{voiceReplies ? "Voice on" : "Voice off"}</span>

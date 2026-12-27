@@ -122,7 +122,7 @@ export function CartPanel({
         });
         const body = await res.json();
         if (!res.ok || !body.ok) {
-          setError(body?.error?.message ?? "Could not remove item.");
+          setError(body?.error?.message ?? "Couldn't remove that dish.");
           return;
         }
         setCart(body.data as ViewCartData);
@@ -134,13 +134,13 @@ export function CartPanel({
         });
         const body = await res.json();
         if (!res.ok || !body.ok) {
-          setError(body?.error?.message ?? "Could not update quantity.");
+          setError(body?.error?.message ?? "Couldn't change the quantity.");
           return;
         }
         setCart(body.data as ViewCartData);
       }
     } catch {
-      setError("Network error while updating cart.");
+      setError("Can't reach the server, so your cart may not have changed. Refresh to check.");
     } finally {
       setBusyDishId(null);
     }
@@ -153,12 +153,12 @@ export function CartPanel({
       const res = await fetch("/api/cart", { method: "DELETE" });
       const body = await res.json();
       if (!res.ok || !body.ok) {
-        setError(body?.error?.message ?? "Could not clear cart.");
+        setError(body?.error?.message ?? "Couldn't clear your cart.");
         return;
       }
       setCart(body.data as ViewCartData);
     } catch {
-      setError("Network error while clearing cart.");
+      setError("Can't reach the server, so your cart may not have cleared. Refresh to check.");
     } finally {
       setClearing(false);
     }
@@ -346,7 +346,7 @@ export function CartPanel({
                   ) : (
                     <AlertTriangle className="h-3.5 w-3.5" />
                   )}
-                  {cart.within_budget ? "Within budget" : "Exceeds budget"}
+                  {cart.within_budget ? "Within budget" : "Over budget"}
                 </span>
                 <span>₹{cart.budget_inr.toFixed(0)} cap</span>
               </div>
@@ -354,7 +354,7 @@ export function CartPanel({
 
             {cart.pricing.grand_total_inr > 2000 && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                Orders above ₹2,000 require two explicit confirmation turns before placing.
+                Orders above ₹2,000 need two yeses before they go through.
               </div>
             )}
           </div>

@@ -39,12 +39,12 @@ export function AuthForm() {
       });
       const body = await res.json();
       if (!res.ok || !body.ok) {
-        setError(body?.error?.message ?? "Demo login failed.");
+        setError(body?.error?.message ?? "Couldn't start the demo. Please try again.");
         return;
       }
       window.location.replace("/");
     } catch {
-      setError("Network error during demo login.");
+      setError("Can't reach the server. Check your connection and try again.");
     } finally {
       setDemoLoading(false);
     }
@@ -68,12 +68,12 @@ export function AuthForm() {
       });
       const body = await res.json();
       if (!res.ok || !body.ok) {
-        setError(body?.error?.message ?? "Authentication failed.");
+        setError(body?.error?.message ?? "That didn't work. Please try again.");
         return;
       }
       window.location.replace("/");
     } catch {
-      setError("Network error. Please try again.");
+      setError("Can't reach the server. Check your connection and try again.");
     } finally {
       setLoading(false);
     }

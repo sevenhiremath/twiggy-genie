@@ -130,7 +130,7 @@ export function OrderTrackerCard({
       );
       const body = await res.json();
       if (!res.ok || !body.ok) {
-        setCancelError(body?.error?.message ?? "Could not cancel order.");
+        setCancelError(body?.error?.message ?? "Couldn't cancel that order.");
         return;
       }
       setOrder((prev) => ({
@@ -141,7 +141,7 @@ export function OrderTrackerCard({
       }));
       setStreamState("done");
     } catch {
-      setCancelError("Network error while cancelling order.");
+      setCancelError("Can't reach the server, so the order may not be cancelled. Refresh to check.");
     } finally {
       setCancelling(false);
     }
