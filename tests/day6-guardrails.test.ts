@@ -37,7 +37,7 @@ vi.mock("@/lib/agent/runner", async (importOriginal) => {
 });
 
 import { POST as chatPost } from "@/app/api/chat/route";
-import { wrapCatalogDescriptions } from "@/lib/agent/runner";
+import { wrapCatalogDescriptions } from "@/lib/agent/tool-payload";
 
 describe("Day 6 guardrails: system prompt scope, safety, and anti-extraction", () => {
   it("enforces scope boundary, anti-extraction, authority, medical, and indirect-injection rules", () => {

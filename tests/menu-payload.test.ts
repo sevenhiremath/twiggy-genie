@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compactLlmToolPayload } from "@/lib/agent/runner";
+import { compactLlmToolPayload } from "@/lib/agent/tool-payload";
 
 it("keeps every safe dish visible to the model when a menu is shortened", () => {
   const items = Array.from({ length: 25 }, (_, i) => ({

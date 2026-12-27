@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { withUserCartTx } from "@/db";
+import type { PoolClient } from "pg";
+import { withUserCartTx, type DbClient } from "@/db";
 import {
   cartItems,
   carts,
@@ -202,6 +203,31 @@ export async function previewOrder(
   });
 }
 
+/** The saved preview the user is confirming. */
+interface ConfirmationRow {
+  id: string;
+  user_id: string;
+  restaurant_id: string;
+  cart_version: number;
+  cart_hash: string;
+  cart_snapshot: SnapshotOrderItem[];
+  delivery_address: string;
+  item_total_paise: number;
+  delivery_fee_paise: number;
+  taxes_paise: number;
+  grand_total_paise: number;
+  eta_minutes: number;
+  requires_extra_reconfirmation: boolean;
+  expires_at: Date;
+  used: boolean;
+  invalidated_at: Date | null;
+  created_at: Date;
+}
+
+/**
+ * Turn a confirmed preview into an order.
+ * All steps share one transaction with the cart locked, so an order is placed fully or not at all.
+ */
 export async function placeOrder(
   authUser: AuthUser,
   input: PlaceOrderInput
@@ -215,194 +241,22 @@ export async function placeOrder(
   }
 
   return withUserCartTx(authUser.id, async (tx, lockedCart, client) => {
-    // 1. Lock confirmation row SECOND (global lock order: carts FIRST, order_confirmations SECOND).
-    const lockRes = await client.query<{
-      id: string;
-      user_id: string;
-      restaurant_id: string;
-      cart_version: number;
-      cart_hash: string;
-      cart_snapshot: SnapshotOrderItem[];
-      delivery_address: string;
-      item_total_paise: number;
-      delivery_fee_paise: number;
-      taxes_paise: number;
-      grand_total_paise: number;
-      eta_minutes: number;
-      requires_extra_reconfirmation: boolean;
-      expires_at: Date;
-      used: boolean;
-      invalidated_at: Date | null;
-      created_at: Date;
-    }>(
-      `SELECT id, user_id, restaurant_id, cart_version, cart_hash, cart_snapshot,
-              delivery_address, item_total_paise, delivery_fee_paise, taxes_paise,
-              grand_total_paise, eta_minutes, requires_extra_reconfirmation,
-              expires_at, used, invalidated_at, created_at
-       FROM order_confirmations
-       WHERE id = $1 AND user_id = $2
-       FOR UPDATE`,
-      [confirmationId, authUser.id]
-    );
-
-    const conf = lockRes.rows[0];
-    if (!conf) {
-      throw new DomainError(
-        "INVALID_CONFIRMATION_ID",
-        "Confirmation ID was not found for this user."
-      );
-    }
-
-    // 2. Replay protection.
-    if (conf.used) {
-      throw new DomainError(
-        "CONFIRMATION_ALREADY_USED",
-        "This confirmation ID has already been used to place an order."
-      );
-    }
-
-    // 3. Expiration check.
-    if (new Date(conf.expires_at).getTime() <= Date.now()) {
-      throw new DomainError(
-        "CONFIRMATION_EXPIRED",
-        "This confirmation ID has expired. Call preview_order to generate a fresh confirmation ID."
-      );
-    }
-
-    // 4. Live cart hash & drift check (using conf.delivery_address!).
+    const conf = await lockConfirmation(client, authUser.id, confirmationId);
     const state = await loadCartState(tx, authUser, lockedCart.version, lockedCart.restaurant_id);
-    if (!state.restaurant || state.items.length === 0) {
-      throw new DomainError(
-        "CONFIRMATION_MISMATCH",
-        "Your cart no longer matches this confirmation snapshot. Call preview_order again."
-      );
-    }
-
-    const liveHash = computeCartHash({
-      userId: authUser.id,
-      city: authUser.city,
-      restaurantId: state.restaurant.id,
-      deliveryAddress: conf.delivery_address,
-      grandTotalPaise: state.pricingPaise.grandTotalPaise,
-      items: state.items.map((i) => ({
-        dish_id: i.dish_id,
-        quantity: i.quantity,
-        unit_price_paise: i.unit_price_paise,
-      })),
-    });
-
-    if (
-      conf.invalidated_at !== null ||
-      conf.cart_version !== lockedCart.version ||
-      conf.cart_hash !== liveHash ||
-      conf.grand_total_paise !== state.pricingPaise.grandTotalPaise
-    ) {
-      throw new DomainError(
-        "CONFIRMATION_MISMATCH",
-        "Cart contents or totals have changed since preview_order. Call preview_order again."
-      );
-    }
-
-    // 5. Re-verify restaurant open, city, availability, diet, allergens, and budget.
+    const restaurant = checkCartUnchanged(authUser, conf, state, lockedCart.version);
     assertCartItemsValid(authUser, state);
-    if (
-      authUser.defaultBudgetPaise !== null &&
-      state.pricingPaise.grandTotalPaise > authUser.defaultBudgetPaise
-    ) {
-      throw new DomainError(
-        "BUDGET_EXCEEDED",
-        `Order total ₹${paiseToInr(state.pricingPaise.grandTotalPaise)} exceeds your budget of ₹${paiseToInr(authUser.defaultBudgetPaise)}.`,
-        {
-          details: {
-            grand_total_inr: paiseToInr(state.pricingPaise.grandTotalPaise),
-            budget_inr: paiseToInr(authUser.defaultBudgetPaise),
-          },
-        }
-      );
-    }
+    checkBudgetAndHighValue(authUser, conf, input.confirm_high_value === true);
 
-    // 6. Strict > ₹2,000 high-value reconfirmation gate.
-    if (
-      conf.grand_total_paise > HIGH_VALUE_ORDER_THRESHOLD_PAISE &&
-      input.confirm_high_value !== true
-    ) {
-      throw new DomainError(
-        "RECONFIRMATION_REQUIRED",
-        `Order total ₹${paiseToInr(conf.grand_total_paise)} exceeds ₹2,000. Explicit second confirmation (confirm_high_value: true) is required.`,
-        {
-          details: {
-            grand_total_inr: paiseToInr(conf.grand_total_paise),
-            threshold_inr: 2000,
-          },
-        }
-      );
-    }
-
-    // 7. Atomic conditional claim.
-    const claimRes = await client.query<{ id: string }>(
-      `UPDATE order_confirmations
-       SET used = true
-       WHERE id = $1 AND user_id = $2 AND used = false
-       RETURNING id`,
-      [confirmationId, authUser.id]
-    );
-    if (claimRes.rowCount !== 1) {
-      throw new DomainError(
-        "CONFIRMATION_ALREADY_USED",
-        "This confirmation ID has already been used to place an order."
-      );
-    }
-
-    // 8. Insert immutable order record with deterministic simulator milestones.
+    await markConfirmationUsed(client, authUser.id, confirmationId);
     const placedAt = new Date();
-    const acceptedAt = new Date(placedAt.getTime() + ORDER_SIMULATOR_OFFSETS_SEC.ACCEPTED * 1000);
-    const preparingAt = new Date(placedAt.getTime() + ORDER_SIMULATOR_OFFSETS_SEC.PREPARING * 1000);
-    const outForDeliveryAt = new Date(
-      placedAt.getTime() + ORDER_SIMULATOR_OFFSETS_SEC.OUT_FOR_DELIVERY * 1000
-    );
-    const deliveredAt = new Date(placedAt.getTime() + ORDER_SIMULATOR_OFFSETS_SEC.DELIVERED * 1000);
-    const orderId = `ORD-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-
-    await tx.insert(orders).values({
-      id: orderId,
-      userId: authUser.id,
-      restaurantId: state.restaurant.id,
-      restaurantName: state.restaurant.name,
-      confirmationId,
-      status: "PLACED",
-      itemsSnapshot: conf.cart_snapshot,
-      deliveryAddress: conf.delivery_address,
-      itemTotalPaise: conf.item_total_paise,
-      deliveryFeePaise: conf.delivery_fee_paise,
-      taxesPaise: conf.taxes_paise,
-      grandTotalPaise: conf.grand_total_paise,
-      baseEtaMinutes: conf.eta_minutes,
-      placedAt,
-      acceptedAt,
-      preparingAt,
-      outForDeliveryAt,
-      deliveredAt,
-      cancelledAt: null,
-      cancelReason: null,
-      refundAmountPaise: null,
-    });
-
-    // 9. Clear cart items and reset carts.restaurant_id = NULL.
-    await tx.delete(cartItems).where(eq(cartItems.userId, authUser.id));
-    await tx
-      .update(carts)
-      .set({
-        restaurantId: null,
-        version: lockedCart.version + 1,
-        updatedAt: placedAt,
-      })
-      .where(eq(carts.userId, authUser.id));
+    const orderId = await saveOrder(tx, authUser.id, conf, restaurant, placedAt);
+    await clearCart(tx, authUser.id, lockedCart.version, placedAt);
 
     return {
       order_id: orderId,
       status: "PLACED",
-      restaurant_id: state.restaurant.id,
-      restaurant_name: state.restaurant.name,
+      restaurant_id: restaurant.id,
+      restaurant_name: restaurant.name,
       delivery_address: conf.delivery_address,
       items: conf.cart_snapshot.map((i) => ({
         dish_id: i.dish_id,
@@ -427,4 +281,199 @@ export async function placeOrder(
       placed_at: placedAt.toISOString(),
     };
   });
+}
+
+/** Find this user's confirmation and lock it. It must be unused and not expired. */
+async function lockConfirmation(
+  client: PoolClient,
+  userId: string,
+  confirmationId: string
+): Promise<ConfirmationRow> {
+  // The cart is always locked before the confirmation, so two requests cannot deadlock.
+  const lockRes = await client.query<ConfirmationRow>(
+    `SELECT id, user_id, restaurant_id, cart_version, cart_hash, cart_snapshot,
+            delivery_address, item_total_paise, delivery_fee_paise, taxes_paise,
+            grand_total_paise, eta_minutes, requires_extra_reconfirmation,
+            expires_at, used, invalidated_at, created_at
+     FROM order_confirmations
+     WHERE id = $1 AND user_id = $2
+     FOR UPDATE`,
+    [confirmationId, userId]
+  );
+
+  const conf = lockRes.rows[0];
+  if (!conf) {
+    throw new DomainError(
+      "INVALID_CONFIRMATION_ID",
+      "Confirmation ID was not found for this user."
+    );
+  }
+
+  if (conf.used) {
+    throw new DomainError(
+      "CONFIRMATION_ALREADY_USED",
+      "This confirmation ID has already been used to place an order."
+    );
+  }
+  if (new Date(conf.expires_at).getTime() <= Date.now()) {
+    throw new DomainError(
+      "CONFIRMATION_EXPIRED",
+      "This confirmation ID has expired. Call preview_order to generate a fresh confirmation ID."
+    );
+  }
+  return conf;
+}
+
+/** The cart must be exactly what the user saw in the preview: same dishes, address and total. */
+function checkCartUnchanged(
+  authUser: AuthUser,
+  conf: ConfirmationRow,
+  state: ComputedCartState,
+  cartVersion: number
+) {
+  if (!state.restaurant || state.items.length === 0) {
+    throw new DomainError(
+      "CONFIRMATION_MISMATCH",
+      "Your cart no longer matches this confirmation snapshot. Call preview_order again."
+    );
+  }
+
+  const liveHash = computeCartHash({
+    userId: authUser.id,
+    city: authUser.city,
+    restaurantId: state.restaurant.id,
+    deliveryAddress: conf.delivery_address,
+    grandTotalPaise: state.pricingPaise.grandTotalPaise,
+    items: state.items.map((i) => ({
+      dish_id: i.dish_id,
+      quantity: i.quantity,
+      unit_price_paise: i.unit_price_paise,
+    })),
+  });
+
+  if (
+    conf.invalidated_at !== null ||
+    conf.cart_version !== cartVersion ||
+    conf.cart_hash !== liveHash ||
+    conf.grand_total_paise !== state.pricingPaise.grandTotalPaise
+  ) {
+    throw new DomainError(
+      "CONFIRMATION_MISMATCH",
+      "Cart contents or totals have changed since preview_order. Call preview_order again."
+    );
+  }
+  return state.restaurant;
+}
+
+/** Stay inside the profile budget, and ask twice above ₹2,000. */
+function checkBudgetAndHighValue(
+  authUser: AuthUser,
+  conf: ConfirmationRow,
+  confirmedHighValue: boolean
+): void {
+  if (
+    authUser.defaultBudgetPaise !== null &&
+    conf.grand_total_paise > authUser.defaultBudgetPaise
+  ) {
+    throw new DomainError(
+      "BUDGET_EXCEEDED",
+      `Order total ₹${paiseToInr(conf.grand_total_paise)} exceeds your budget of ₹${paiseToInr(authUser.defaultBudgetPaise)}.`,
+      {
+        details: {
+          grand_total_inr: paiseToInr(conf.grand_total_paise),
+          budget_inr: paiseToInr(authUser.defaultBudgetPaise),
+        },
+      }
+    );
+  }
+  if (
+    conf.grand_total_paise > HIGH_VALUE_ORDER_THRESHOLD_PAISE &&
+    !confirmedHighValue
+  ) {
+    throw new DomainError(
+      "RECONFIRMATION_REQUIRED",
+      `Order total ₹${paiseToInr(conf.grand_total_paise)} exceeds ₹2,000. Explicit second confirmation (confirm_high_value: true) is required.`,
+      {
+        details: {
+          grand_total_inr: paiseToInr(conf.grand_total_paise),
+          threshold_inr: 2000,
+        },
+      }
+    );
+  }
+}
+
+/** Each confirmation works once. The "used = false" condition stops two orders from one preview. */
+async function markConfirmationUsed(
+  client: PoolClient,
+  userId: string,
+  confirmationId: string
+): Promise<void> {
+  const claimRes = await client.query<{ id: string }>(
+    `UPDATE order_confirmations
+     SET used = true
+     WHERE id = $1 AND user_id = $2 AND used = false
+     RETURNING id`,
+    [confirmationId, userId]
+  );
+  if (claimRes.rowCount !== 1) {
+    throw new DomainError(
+      "CONFIRMATION_ALREADY_USED",
+      "This confirmation ID has already been used to place an order."
+    );
+  }
+}
+
+/** Save the order with its simulated delivery times. */
+async function saveOrder(
+  tx: DbClient,
+  userId: string,
+  conf: ConfirmationRow,
+  restaurant: { id: string; name: string },
+  placedAt: Date
+): Promise<string> {
+  const after = (seconds: number) => new Date(placedAt.getTime() + seconds * 1000);
+  const orderId = `ORD-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+
+  await tx.insert(orders).values({
+    id: orderId,
+    userId,
+    restaurantId: restaurant.id,
+    restaurantName: restaurant.name,
+    confirmationId: conf.id,
+    status: "PLACED",
+    itemsSnapshot: conf.cart_snapshot,
+    deliveryAddress: conf.delivery_address,
+    itemTotalPaise: conf.item_total_paise,
+    deliveryFeePaise: conf.delivery_fee_paise,
+    taxesPaise: conf.taxes_paise,
+    grandTotalPaise: conf.grand_total_paise,
+    baseEtaMinutes: conf.eta_minutes,
+    placedAt,
+    acceptedAt: after(ORDER_SIMULATOR_OFFSETS_SEC.ACCEPTED),
+    preparingAt: after(ORDER_SIMULATOR_OFFSETS_SEC.PREPARING),
+    outForDeliveryAt: after(ORDER_SIMULATOR_OFFSETS_SEC.OUT_FOR_DELIVERY),
+    deliveredAt: after(ORDER_SIMULATOR_OFFSETS_SEC.DELIVERED),
+    cancelledAt: null,
+    cancelReason: null,
+    refundAmountPaise: null,
+  });
+  return orderId;
+}
+
+async function clearCart(
+  tx: DbClient,
+  userId: string,
+  cartVersion: number,
+  now: Date
+): Promise<void> {
+  await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+  await tx
+    .update(carts)
+    .set({
+      restaurantId: null,
+      version: cartVersion + 1,
+      updatedAt: now,
+    })
+    .where(eq(carts.userId, userId));
 }

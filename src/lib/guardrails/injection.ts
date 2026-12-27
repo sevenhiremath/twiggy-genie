@@ -140,10 +140,6 @@ export function buildCatalogTaintTokenSets(descriptions: string[]): Array<Set<st
   return sets;
 }
 
-export function setCatalogTaintCacheForTests(descriptions: string[] | null): void {
-  cachedTaintTokenSets = descriptions === null ? null : buildCatalogTaintTokenSets(descriptions);
-}
-
 async function getCatalogTaintTokenSets(): Promise<ReadonlyArray<ReadonlySet<string>>> {
   if (cachedTaintTokenSets !== null) {
     return cachedTaintTokenSets;

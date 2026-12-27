@@ -20,7 +20,7 @@ flowchart TB
     Suggestions["GET /api/suggestions (IST slot + 30m weather cache)"]
 
     subgraph Agent["Genie Agent (src/lib/agent/)"]
-      Runner["runner.ts (InMemoryTransport + provenance & >2,000 gates)"]
+      Runner["runner.ts (one chat turn: confirm, cancel or ask the model)"]
       Prompt["system-prompt.ts (Ask vs Act, Hinglish, voice rules)"]
       Model["model.ts (Gemini 3.5 Flash Lite -> Groq GPT-OSS 120B -> OpenRouter failover)"]
     end

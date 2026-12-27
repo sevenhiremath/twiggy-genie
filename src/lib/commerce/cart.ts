@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { getDb, withDbReadRetry, withUserCartTx, type DbClient } from "@/db";
+import { getDb, withDbReadRetry, withUserCartTx, type DbClient, type LockedCartRow } from "@/db";
 import { cartItems, carts, dishes, orderConfirmations, orders, restaurants } from "@/db/schema";
 import type { AuthUser } from "@/lib/auth/session";
 import { MAX_CART_ITEM_QTY } from "@/lib/constants";
@@ -251,152 +251,34 @@ export function appendGuestNote(existing: string, name: string, quantity: number
   return next.length <= 200 ? next : existing;
 }
 
+/**
+ * Add a dish to the user's cart. Used by MCP, the web app and group links.
+ * All steps share one transaction with the cart locked, so any failure leaves the cart as it was.
+ */
 export async function addToCart(
   authUser: AuthUser,
   input: AddToCartInput,
   guest?: GuestAdd
 ): Promise<AddToCartData> {
   assertValidQuantity(input.quantity);
-  const sanitizedNotes = input.notes !== undefined ? sanitizeNotes(input.notes) : undefined;
-  const mode = input.mode ?? "increment";
+  const notes = input.notes !== undefined ? sanitizeNotes(input.notes) : undefined;
   const clearExisting = input.clear_existing ?? false;
   const restaurantId = input.restaurant_id.trim();
   const dishId = input.dish_id.trim();
-
   if (!restaurantId || !dishId) {
     throw new DomainError("INVALID_ARGUMENT", "restaurant_id and dish_id are required.");
   }
 
   return withUserCartTx(authUser.id, async (tx, lockedCart) => {
-    if (guest) {
-      // Checked under the cart lock, so a friend cannot slip a dish in while the host is ordering.
-      const [placed] = await tx.select({ id: orders.id }).from(orders)
-        .where(and(eq(orders.userId, authUser.id), gt(orders.placedAt, guest.linkCreatedAt))).limit(1);
-      if (placed || lockedCart.restaurant_id !== restaurantId) {
-        throw new DomainError("INVALID_ARGUMENT",
-          placed ? "This group order has already been placed." : "The host cleared or changed this cart. Ask for a new link.");
-      }
-    }
-    // Validate everything BEFORE clearing or mutating the cart (Swiggy #58).
-    const restRows = await tx
-      .select()
-      .from(restaurants)
-      .where(eq(restaurants.id, restaurantId))
-      .limit(1);
-    const rest = restRows[0];
-    if (!rest) {
-      throw new DomainError("NOT_FOUND", `Restaurant '${restaurantId}' was not found.`);
-    }
-    if (rest.city !== authUser.city) {
-      throw new DomainError(
-        "CITY_MISMATCH",
-        `Restaurant '${rest.id}' is in ${rest.city}, which does not match your city (${authUser.city}).`,
-        { details: { restaurant_id: rest.id, restaurant_city: rest.city, user_city: authUser.city } }
-      );
-    }
-    if (!rest.isOpen) {
-      throw new DomainError(
-        "RESTAURANT_CLOSED",
-        `Restaurant '${rest.name}' (${rest.id}) is currently closed.`,
-        { details: { restaurant_id: rest.id, restaurant_name: rest.name } }
-      );
-    }
+    // 1. Check everything before changing anything.
+    if (guest) await checkGroupLinkOpen(tx, authUser, lockedCart, restaurantId, guest);
+    const { rest, dish } = await checkDishIsAllowed(tx, authUser, restaurantId, dishId);
+    if (!clearExisting) checkSameRestaurant(lockedCart, rest.id);
+    const existingItem = clearExisting ? undefined : await findCartItem(tx, authUser.id, dish.id);
+    const newQty = input.mode === "set" ? input.quantity : (existingItem?.quantity ?? 0) + input.quantity;
+    checkMaxQuantity(dish, newQty);
 
-    const dishRows = await tx
-      .select()
-      .from(dishes)
-      .where(eq(dishes.id, dishId))
-      .limit(1);
-    const dish = dishRows[0];
-    if (!dish || dish.restaurantId !== rest.id) {
-      throw new DomainError(
-        "NOT_FOUND",
-        `Dish '${dishId}' was not found at restaurant '${rest.id}'.`,
-        { details: { restaurant_id: rest.id, dish_id: dishId } }
-      );
-    }
-    if (!dish.isAvailable) {
-      throw new DomainError("NOT_FOUND", `Dish '${dish.name}' (${dish.id}) is currently unavailable.`, {
-        details: { dish_id: dish.id },
-      });
-    }
-
-    if (!isDietAllowed(authUser.diet, dish)) {
-      throw new DomainError(
-        "DIET_VIOLATION",
-        `Dish '${dish.name}' (${dish.vegType}, jain_friendly=${dish.jainFriendly}) is not allowed for your '${authUser.diet}' diet.`,
-        {
-          details: {
-            dish_id: dish.id,
-            dish_name: dish.name,
-            user_diet: authUser.diet,
-            veg_type: dish.vegType,
-            jain_friendly: dish.jainFriendly,
-          },
-        }
-      );
-    }
-
-    const allergenConflicts = getAllergenConflicts(authUser.allergens, dish);
-    if (allergenConflicts.length > 0) {
-      throw new DomainError(
-        "ALLERGEN_CONFLICT",
-        `Dish '${dish.name}' conflicts with your allergens: ${allergenConflicts.join(", ")}.`,
-        {
-          details: {
-            dish_id: dish.id,
-            dish_name: dish.name,
-            matched_allergens: allergenConflicts,
-          },
-        }
-      );
-    }
-
-    // Check existing restaurant mismatch.
-    if (
-      lockedCart.restaurant_id !== null &&
-      lockedCart.restaurant_id !== rest.id &&
-      !clearExisting
-    ) {
-      throw new DomainError(
-        "MIXED_RESTAURANT_CART",
-        `Your cart already contains items from restaurant '${lockedCart.restaurant_id}'. Clear it first or retry with clear_existing: true.`,
-        {
-          details: {
-            existing_restaurant_id: lockedCart.restaurant_id,
-            requested_restaurant_id: rest.id,
-          },
-        }
-      );
-    }
-
-    // Look up existing qty before any clear if staying in the same cart.
-    let existingItem: typeof cartItems.$inferSelect | undefined;
-    if (!clearExisting) {
-      const existingRows = await tx
-        .select()
-        .from(cartItems)
-        .where(and(eq(cartItems.userId, authUser.id), eq(cartItems.dishId, dish.id)))
-        .limit(1);
-      existingItem = existingRows[0];
-    }
-
-    const newQty = mode === "set" ? input.quantity : (existingItem?.quantity ?? 0) + input.quantity;
-    if (newQty > MAX_CART_ITEM_QTY) {
-      throw new DomainError(
-        "INVALID_ARGUMENT",
-        `Cannot exceed ${MAX_CART_ITEM_QTY} units of '${dish.name}' in the cart (requested total: ${newQty}).`,
-        {
-          details: {
-            field: "quantity",
-            max_quantity: MAX_CART_ITEM_QTY,
-            requested_total: newQty,
-          },
-        }
-      );
-    }
-
-    // All validation passed — now apply mutations atomically.
+    // 2. Save the change. Any earlier preview stops being valid.
     if (clearExisting && lockedCart.restaurant_id !== null) {
       await tx.delete(cartItems).where(eq(cartItems.userId, authUser.id));
     }
@@ -411,26 +293,9 @@ export async function addToCart(
           )
         );
     }
-
-    const nextNotes =
-      guest ? appendGuestNote(existingItem?.notes ?? "", guest.name, input.quantity)
-        : sanitizedNotes !== undefined ? sanitizedNotes : (existingItem?.notes ?? "");
-
-    await tx
-      .insert(cartItems)
-      .values({
-        userId: authUser.id,
-        dishId: dish.id,
-        quantity: newQty,
-        notes: nextNotes,
-      })
-      .onConflictDoUpdate({
-        target: [cartItems.userId, cartItems.dishId],
-        set: {
-          quantity: newQty,
-          notes: nextNotes,
-        },
-      });
+    const oldNotes = existingItem?.notes ?? "";
+    await saveCartItem(tx, authUser.id, dish.id, newQty,
+      guest ? appendGuestNote(oldNotes, guest.name, input.quantity) : notes ?? oldNotes);
 
     const now = new Date();
     const nextVersion = lockedCart.version + 1;
@@ -442,27 +307,11 @@ export async function addToCart(
         updatedAt: now,
       })
       .where(eq(carts.userId, authUser.id));
-
     const invalidated = await invalidateActiveConfirmations(tx, authUser.id, now);
+
+    // 3. Check the new total. Going over a budget set in chat undoes the change.
     const state = await loadCartState(tx, authUser, nextVersion, rest.id);
-
-    const budgetInr =
-      authUser.defaultBudgetPaise === null ? null : paiseToInr(authUser.defaultBudgetPaise);
-    const withinBudget =
-      authUser.defaultBudgetPaise === null ||
-      state.pricingPaise.grandTotalPaise <= authUser.defaultBudgetPaise;
-
-    if (authUser.chatBudgetPaise !== undefined &&
-        state.pricingPaise.grandTotalPaise > authUser.chatBudgetPaise) {
-      // Throw inside the transaction so even a restaurant swap is rolled back.
-      throw new DomainError("BUDGET_EXCEEDED", `That would bring the total to ₹${paiseToInr(state.pricingPaise.grandTotalPaise)} with delivery and GST, over your ₹${paiseToInr(authUser.chatBudgetPaise)} budget. Your cart is unchanged. To raise it, reply with a new budget, like "budget ₹${Math.ceil(state.pricingPaise.grandTotalPaise / 10_000) * 100}".`);
-    }
-    const warnings: string[] = [];
-    if (!withinBudget && budgetInr !== null) {
-      warnings.push(
-        `Cart total ₹${paiseToInr(state.pricingPaise.grandTotalPaise)} exceeds your budget of ₹${budgetInr}. Adjust quantity or swap dishes before preview_order.`
-      );
-    }
+    const budget = checkBudget(authUser, state.pricingPaise.grandTotalPaise);
 
     return {
       cart: {
@@ -473,12 +322,193 @@ export async function addToCart(
         pricing: toPricingBreakdownInr(state.pricingPaise),
         version: nextVersion,
       },
-      budget_inr: budgetInr,
-      within_budget: withinBudget,
+      budget_inr: budget.budgetInr,
+      within_budget: budget.withinBudget,
       invalidated_confirmation_id: invalidated,
-      warnings,
+      warnings: budget.warnings,
     };
   });
+}
+
+/** Checked under the cart lock, so a friend cannot slip a dish in while the host is ordering. */
+async function checkGroupLinkOpen(
+  tx: DbClient,
+  authUser: AuthUser,
+  lockedCart: LockedCartRow,
+  restaurantId: string,
+  guest: GuestAdd
+): Promise<void> {
+  const [placed] = await tx.select({ id: orders.id }).from(orders)
+    .where(and(eq(orders.userId, authUser.id), gt(orders.placedAt, guest.linkCreatedAt))).limit(1);
+  if (placed || lockedCart.restaurant_id !== restaurantId) {
+    throw new DomainError("INVALID_ARGUMENT",
+      placed ? "This group order has already been placed." : "The host cleared or changed this cart. Ask for a new link.");
+  }
+}
+
+/** The restaurant must be open and in the user's city, and the dish safe for their diet and allergies. */
+async function checkDishIsAllowed(
+  tx: DbClient,
+  authUser: AuthUser,
+  restaurantId: string,
+  dishId: string
+) {
+  const restRows = await tx
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+  const rest = restRows[0];
+  if (!rest) {
+    throw new DomainError("NOT_FOUND", `Restaurant '${restaurantId}' was not found.`);
+  }
+  if (rest.city !== authUser.city) {
+    throw new DomainError(
+      "CITY_MISMATCH",
+      `Restaurant '${rest.id}' is in ${rest.city}, which does not match your city (${authUser.city}).`,
+      { details: { restaurant_id: rest.id, restaurant_city: rest.city, user_city: authUser.city } }
+    );
+  }
+  if (!rest.isOpen) {
+    throw new DomainError(
+      "RESTAURANT_CLOSED",
+      `Restaurant '${rest.name}' (${rest.id}) is currently closed.`,
+      { details: { restaurant_id: rest.id, restaurant_name: rest.name } }
+    );
+  }
+
+  const dishRows = await tx
+    .select()
+    .from(dishes)
+    .where(eq(dishes.id, dishId))
+    .limit(1);
+  const dish = dishRows[0];
+  if (!dish || dish.restaurantId !== rest.id) {
+    throw new DomainError(
+      "NOT_FOUND",
+      `Dish '${dishId}' was not found at restaurant '${rest.id}'.`,
+      { details: { restaurant_id: rest.id, dish_id: dishId } }
+    );
+  }
+  if (!dish.isAvailable) {
+    throw new DomainError("NOT_FOUND", `Dish '${dish.name}' (${dish.id}) is currently unavailable.`, {
+      details: { dish_id: dish.id },
+    });
+  }
+
+  if (!isDietAllowed(authUser.diet, dish)) {
+    throw new DomainError(
+      "DIET_VIOLATION",
+      `Dish '${dish.name}' (${dish.vegType}, jain_friendly=${dish.jainFriendly}) is not allowed for your '${authUser.diet}' diet.`,
+      {
+        details: {
+          dish_id: dish.id,
+          dish_name: dish.name,
+          user_diet: authUser.diet,
+          veg_type: dish.vegType,
+          jain_friendly: dish.jainFriendly,
+        },
+      }
+    );
+  }
+
+  const allergenConflicts = getAllergenConflicts(authUser.allergens, dish);
+  if (allergenConflicts.length > 0) {
+    throw new DomainError(
+      "ALLERGEN_CONFLICT",
+      `Dish '${dish.name}' conflicts with your allergens: ${allergenConflicts.join(", ")}.`,
+      {
+        details: {
+          dish_id: dish.id,
+          dish_name: dish.name,
+          matched_allergens: allergenConflicts,
+        },
+      }
+    );
+  }
+  return { rest, dish };
+}
+
+/** A cart holds dishes from one restaurant only. */
+function checkSameRestaurant(lockedCart: LockedCartRow, restaurantId: string): void {
+  if (
+    lockedCart.restaurant_id !== null &&
+    lockedCart.restaurant_id !== restaurantId
+  ) {
+    throw new DomainError(
+      "MIXED_RESTAURANT_CART",
+      `Your cart already contains items from restaurant '${lockedCart.restaurant_id}'. Clear it first or retry with clear_existing: true.`,
+      {
+        details: {
+          existing_restaurant_id: lockedCart.restaurant_id,
+          requested_restaurant_id: restaurantId,
+        },
+      }
+    );
+  }
+}
+
+async function findCartItem(tx: DbClient, userId: string, dishId: string) {
+  const existingRows = await tx
+    .select()
+    .from(cartItems)
+    .where(and(eq(cartItems.userId, userId), eq(cartItems.dishId, dishId)))
+    .limit(1);
+  return existingRows[0];
+}
+
+function checkMaxQuantity(dish: typeof dishes.$inferSelect, newQty: number): void {
+  if (newQty > MAX_CART_ITEM_QTY) {
+    throw new DomainError(
+      "INVALID_ARGUMENT",
+      `Cannot exceed ${MAX_CART_ITEM_QTY} units of '${dish.name}' in the cart (requested total: ${newQty}).`,
+      {
+        details: {
+          field: "quantity",
+          max_quantity: MAX_CART_ITEM_QTY,
+          requested_total: newQty,
+        },
+      }
+    );
+  }
+}
+
+async function saveCartItem(
+  tx: DbClient,
+  userId: string,
+  dishId: string,
+  quantity: number,
+  notes: string
+): Promise<void> {
+  await tx
+    .insert(cartItems)
+    .values({ userId, dishId, quantity, notes })
+    .onConflictDoUpdate({
+      target: [cartItems.userId, cartItems.dishId],
+      set: { quantity, notes },
+    });
+}
+
+/** Over a budget typed in chat: refuse. Over the profile budget: only warn, and block at preview. */
+function checkBudget(authUser: AuthUser, totalPaise: number) {
+  const budgetInr =
+    authUser.defaultBudgetPaise === null ? null : paiseToInr(authUser.defaultBudgetPaise);
+  const withinBudget =
+    authUser.defaultBudgetPaise === null ||
+    totalPaise <= authUser.defaultBudgetPaise;
+
+  if (authUser.chatBudgetPaise !== undefined &&
+      totalPaise > authUser.chatBudgetPaise) {
+    // This runs inside the transaction, so even a restaurant swap is rolled back.
+    throw new DomainError("BUDGET_EXCEEDED", `That would bring the total to ₹${paiseToInr(totalPaise)} with delivery and GST, over your ₹${paiseToInr(authUser.chatBudgetPaise)} budget. Your cart is unchanged. To raise it, reply with a new budget, like "budget ₹${Math.ceil(totalPaise / 10_000) * 100}".`);
+  }
+  const warnings: string[] = [];
+  if (!withinBudget && budgetInr !== null) {
+    warnings.push(
+      `Cart total ₹${paiseToInr(totalPaise)} exceeds your budget of ₹${budgetInr}. Adjust quantity or swap dishes before preview_order.`
+    );
+  }
+  return { budgetInr, withinBudget, warnings };
 }
 
 export async function updateCartItem(

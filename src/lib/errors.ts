@@ -153,10 +153,6 @@ export class DomainError extends Error {
   }
 }
 
-export function getHttpStatusForError(code: ErrorCode): number {
-  return HTTP_STATUS_MAP[code];
-}
-
 export function okResponse<T>(data: T, status = 200, headers?: HeadersInit): NextResponse {
   const payload: ApiEnvelope<T> = { ok: true, data };
   return NextResponse.json(payload, { status, headers });

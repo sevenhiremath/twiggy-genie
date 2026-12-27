@@ -1,5 +1,5 @@
 import type { SerializedUserProfile } from "@/lib/auth/session";
-import type { ToolTraceEntry } from "@/lib/agent/runner";
+import type { ToolTraceEntry } from "@/lib/agent/turn";
 import type { LanguageMode } from "@/lib/agent/system-prompt";
 import type { PreferenceMemory } from "@/lib/commerce/memory";
 import type { TrackOrderData, ViewCartData } from "@/lib/mcp/schemas";

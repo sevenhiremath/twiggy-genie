@@ -35,17 +35,6 @@ export const CITY_ALIASES: Record<string, CanonicalCity> = {
   pune: "Pune",
 };
 
-export const CANONICAL_CUISINES = [
-  "South Indian",
-  "Chinese",
-  "Healthy",
-  "North Indian",
-  "Seafood",
-  "Street Food",
-  "Biryani",
-  "Desserts",
-] as const;
-
 export const CANONICAL_DIETS: readonly DietType[] = [
   "veg",
   "jain",

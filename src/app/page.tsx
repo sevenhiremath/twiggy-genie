@@ -9,7 +9,7 @@ import { getCookieAuthUser, serializeUser } from "@/lib/auth/session";
 import { viewCart } from "@/lib/commerce/cart";
 import { getUserPreferenceMemory } from "@/lib/commerce/memory";
 import { listOrders } from "@/lib/commerce/orders";
-import type { ToolTraceEntry } from "@/lib/agent/runner";
+import type { ToolTraceEntry } from "@/lib/agent/turn";
 
 export const dynamic = "force-dynamic";
 

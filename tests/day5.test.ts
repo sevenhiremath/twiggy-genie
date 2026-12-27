@@ -1,7 +1,8 @@
 import { zodSchema } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import { isTransientDbError, withDbReadRetry } from "@/db";
-import { AGENT_TOOL_SCHEMAS, stripNullishToolArgs } from "@/lib/agent/runner";
+import { stripNullishToolArgs } from "@/lib/agent/tool-payload";
+import { AGENT_TOOL_SCHEMAS } from "@/lib/agent/tools";
 import { buildSystemPrompt } from "@/lib/agent/system-prompt";
 
 describe("Day 5 hardening: Neon connect-timeout transient retry", () => {
