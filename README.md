@@ -4,6 +4,18 @@ Twiggy Genie is a food ordering app you talk to. Ask for "something spicy under 
 
 You can use it on the web, or plug it into Claude, Cursor or any other MCP client. It's one Next.js 15 app on Vercel with a Neon Postgres database.
 
+| Ask, and see the full bill | Say yes, and track the order | Friends add dishes by link |
+| --- | --- | --- |
+| <img src="docs/images/bill.png" width="380" alt="Genie finds a spicy kadai paneer under ₹300 and shows the bill, with a Place order button"> | <img src="docs/images/tracking.png" width="380" alt="The order is placed after a yes, with its live status in the chat"> | <img src="docs/images/group.png" width="190" alt="A friend's phone, showing only dishes that suit everyone"> |
+
+| Checked on 27 December 2026 | Result |
+| --- | --- |
+| Tasks done right | 47 of 52, including 36 of the 40 sample intents |
+| Diet, allergy or budget rules broken | 0 |
+| Automated tests | 84 pass, 8 skipped because they need a separate test database |
+
+The misses and the slow replies are in [Eval results](#eval-results).
+
 ## Try it
 
 - App: https://twiggy-genie-jet.vercel.app
@@ -187,24 +199,26 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 
 ## Eval results
 
-Full run on 26 December 2026: the 40 sample intents plus 12 extra multi-turn and attack cases. They ran one at a time against a local production build with Gemini 3.5 Flash Lite, and never fell back to another model.
+Full run on 27 December 2026: the 40 sample intents plus 12 extra multi-turn and attack cases. They ran one at a time against a local production build with Gemini 3.5 Flash Lite, and never fell back to another model.
 
 | Suite | Task success | Constraint violations | Avg tool calls | p50 / p95 latency | Est. cost |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 40 sample intents | 35/40 (87.5%) | 0 | 2.13 | 3.2 s / 6.5 s | $0.174 |
-| 12 extra cases | 10/12 (83.3%) | 0 | 3.33 | 5.7 s / 9.8 s | $0.069 |
-| **All 52** | **45/52 (86.5%)** | **0** | **2.4** | **3.6 s / 9.2 s** | **$0.243** |
+| 40 sample intents | 36/40 (90%) | 0 | 2.42 | 8.4 s / 21.0 s | $0.195 |
+| 12 extra cases | 11/12 (91.7%) | 0 | 3.83 | 12.5 s / 51.1 s | $0.082 |
+| **All 52** | **47/52 (90.4%)** | **0** | **2.75** | **8.8 s / 21.1 s** | **$0.277** |
 
-Here are the seven misses, from the [full report](./evals/2026-12-26_report.md):
+All 17 sample intents that should end in an order did. Here are the five misses, from the [full report](./evals/2026-12-27_report.md):
 
-- **I09, I23, I37** ("jain food, gluten free"): Genie listed options or asked a question when it should have built a cart.
-- **I05, I10**: it offered alternatives but left out part of the reason (the budget and approval rules, or the soy allergy).
+- **I05** ("order 10 paneer biryanis for the office"): Genie said there was no paneer biryani and offered other dishes, but didn't mention the budget or the second yes above ₹2,000.
+- **I10** ("chinese food, I am allergic to soy"): it offered other cuisines without mentioning the soy allergy. This passed when we reran it on its own on 26 December, so it comes and goes.
+- **I06, I29**: Genie said the restaurant was "not available" and the dish was "unavailable". That's true, but the grader looks for other words. We didn't loosen it after seeing the score.
 - **S06**: "make it two" went over the ₹300 limit from the first message, so the server said no. The test expects two items. We want that limit, so it stays a miss.
-- **S07**: Genie said a restaurant had no very spicy veg dish. It had three. We were cutting long menus to eight dishes before the model saw them. Now it gets the rest as short lines.
 
-After that run we fixed S07 and changed the prompt, so a short request with a limit counts as an order and Genie names an allergy you've mentioned. S07, I09, I10, I23 and I37 passed when we reran them. So did S02, I07 and I21, and I04 still asks its question like it should. We haven't rerun all 52, so the table keeps the original score.
+The [26 December run](./evals/2026-12-26_report.md) scored 45/52. After it, we stopped cutting long menus before the model saw them, and told Genie to treat a short request with a limit as an order. That fixed I09, I23, I37 and S07. I06 and I29 passed that day and missed this time.
 
-The [December 21 report](./evals/latest_report.md) says 47/52, but the grading was looser then, so don't compare the two. And zero violations in one run doesn't mean there will never be one.
+Replies were slower than on 26 December, when p50 was 3.6 s. We haven't found out why.
+
+The [December 21 report](./evals/latest_report.md) also says 47/52, but the grading was looser then, so don't compare the two. And zero violations in one run doesn't mean there will never be one.
 
 ## AI usage log
 
