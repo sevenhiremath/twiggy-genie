@@ -276,6 +276,16 @@ sequenceDiagram
   Server-->>Agent: order_id, status: PLACED, totals, ETA
 ```
 
+## Group Orders
+
+`POST /api/group` returns a signed link holding the host's ID, the restaurant ID and a two hour expiry. No table is needed. The signing key is derived from `SESSION_SECRET` but separate from it, so a shared link cannot be used as a login cookie.
+
+- **Safety:** a friend's dish is checked against the stricter of the two diets, both sets of allergens and the host's budget, by the same `addToCart` code that MCP uses.
+- **Consent:** any added dish cancels the host's earlier preview. Friends can add dishes but never remove them or order.
+- **Closing:** the link stops working when the host orders, clears the cart or changes restaurant. This is checked under the cart lock.
+- **Privacy:** friends see the host's first name, the menu and the cart, never the address, email, diet or allergens.
+- **Trade-off:** without a table, a host cannot revoke one link early except by clearing the cart, and who added what is kept as a short note on the cart item.
+
 ## Guardrail Enforcement Layers
 
 Every safety and transaction invariant lives in server code. Prompts guide behavior, while server code blocks bad calls.
@@ -301,6 +311,7 @@ flowchart LR
 
 | Decision | Chosen | Alternative | Why |
 | --- | --- | --- | --- |
+| Function region | Singapore (`sin1` in `vercel.json`), beside the Neon database | Vercel's default, Washington (`iad1`) | One cart change runs many queries in sequence. Across the Pacific that made live replies take 16 to 23 seconds, against 4 to 7 locally. |
 | Service topology | Single Next.js 15 monolith on Vercel | Split web frontend + separate MCP/API backend | One HTTPS origin avoids cross-origin cookie friction, keeps Zod schemas and commerce services shared without a monorepo build step, and prevents contract drift between REST, MCP, and Genie. |
 | PostgreSQL host | Neon Free (`-pooler` URL) | Supabase Free | The existing pool and dataset work with Neon. Cold starts and connection limits remain deployment considerations. |
 | MCP transport | Stateless Streamable HTTP (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) | Stateful sessioned HTTP or SSE transport | Stateless JSON mode works cleanly on Vercel serverless without sticky sessions or Redis. Sessionless eval harnesses, MCP Inspector, Cursor, and Claude Desktop all connect directly to `POST /mcp`. |

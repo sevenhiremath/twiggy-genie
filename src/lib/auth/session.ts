@@ -64,7 +64,7 @@ export function serializeUser(user: AuthUser): SerializedUserProfile {
   };
 }
 
-function getSessionSecretBytes(): Uint8Array {
+export function getSessionSecretBytes(): Uint8Array {
   const secret = process.env.SESSION_SECRET;
   if (secret && secret.length >= 16) {
     return new TextEncoder().encode(secret);

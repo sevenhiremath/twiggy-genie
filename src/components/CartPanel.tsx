@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Trash2,
+  Users,
 } from "lucide-react";
 import { OrderTrackerCard } from "./OrderTrackerCard";
 import type { TrackOrderData, ViewCartData } from "./types";
@@ -36,6 +37,9 @@ export function CartPanel({
   const [clearing, setClearing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [groupLink, setGroupLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const fetchCart = useCallback(async () => {
     setRefreshing(true);
@@ -78,6 +82,35 @@ export function CartPanel({
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [fetchCart, onOrdersRefresh]);
+
+  // While friends are adding dishes, keep the host's cart current.
+  useEffect(() => {
+    if (!groupLink) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void fetchCart();
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [groupLink, fetchCart]);
+
+  const invite = async () => {
+    setError(null);
+    try {
+      let link = groupLink;
+      if (!link) {
+        const res = await fetch("/api/group", { method: "POST" });
+        const body = await res.json();
+        if (!res.ok || !body.ok) {
+          setError(body?.error?.message ?? "Could not create a group link.");
+          return;
+        }
+        link = window.location.origin + body.data.path;
+        setGroupLink(link);
+      }
+      await navigator.clipboard.writeText(link).then(() => setCopied(true), () => setCopied(false));
+    } catch {
+      setError("Could not create a group link.");
+    }
+  };
 
   const updateQty = async (dishId: string, nextQty: number) => {
     setBusyDishId(dishId);
@@ -228,6 +261,7 @@ export function CartPanel({
                         ₹{item.unit_price_inr.toFixed(2)} · {item.veg_type}
                         {item.jain_friendly ? " · Jain" : ""} · spice {item.spice_level}/5
                       </p>
+                      {item.notes && <p className="mt-0.5 text-[11px] text-stone-600">{item.notes}</p>}
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
                       <div className="inline-flex items-center rounded-lg border border-stone-200 bg-stone-50">
@@ -261,6 +295,23 @@ export function CartPanel({
                 );
               })}
             </ul>
+
+            <div className="border-t border-stone-100 pt-3">
+              <button type="button" onClick={() => void invite()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-800 hover:bg-stone-50">
+                <Users className="h-3.5 w-3.5" />
+                {copied ? "Link copied" : groupLink ? "Copy group link" : "Invite friends to add dishes"}
+              </button>
+              {groupLink && (
+                <>
+                  <input readOnly aria-label="Group order link" value={groupLink} onFocus={(e) => e.target.select()}
+                    className="mt-2 w-full rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-[11px] text-stone-600" />
+                  <p className="mt-1 text-[11px] text-stone-500">
+                    Works for 2 hours or until you order. Only you can place the order.
+                  </p>
+                </>
+              )}
+            </div>
 
             <div className="space-y-1.5 border-t border-stone-100 pt-3 text-xs">
               <div className="flex justify-between text-stone-500">

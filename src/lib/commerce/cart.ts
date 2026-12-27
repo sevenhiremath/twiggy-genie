@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { getDb, withDbReadRetry, withUserCartTx, type DbClient } from "@/db";
-import { cartItems, carts, dishes, orderConfirmations, restaurants } from "@/db/schema";
+import { cartItems, carts, dishes, orderConfirmations, orders, restaurants } from "@/db/schema";
 import type { AuthUser } from "@/lib/auth/session";
 import { MAX_CART_ITEM_QTY } from "@/lib/constants";
 import { DomainError } from "@/lib/errors";
@@ -239,9 +239,22 @@ export async function viewCart(authUser: AuthUser): Promise<ViewCartData> {
   };
 }
 
+/** Set only for a friend adding to someone else's cart through a group link. */
+export interface GuestAdd {
+  name: string;
+  linkCreatedAt: Date;
+}
+
+export function appendGuestNote(existing: string, name: string, quantity: number): string {
+  const entry = `${name} ×${quantity}`;
+  const next = existing ? `${existing}, ${entry}` : entry;
+  return next.length <= 200 ? next : existing;
+}
+
 export async function addToCart(
   authUser: AuthUser,
-  input: AddToCartInput
+  input: AddToCartInput,
+  guest?: GuestAdd
 ): Promise<AddToCartData> {
   assertValidQuantity(input.quantity);
   const sanitizedNotes = input.notes !== undefined ? sanitizeNotes(input.notes) : undefined;
@@ -255,6 +268,15 @@ export async function addToCart(
   }
 
   return withUserCartTx(authUser.id, async (tx, lockedCart) => {
+    if (guest) {
+      // Checked under the cart lock, so a friend cannot slip a dish in while the host is ordering.
+      const [placed] = await tx.select({ id: orders.id }).from(orders)
+        .where(and(eq(orders.userId, authUser.id), gt(orders.placedAt, guest.linkCreatedAt))).limit(1);
+      if (placed || lockedCart.restaurant_id !== restaurantId) {
+        throw new DomainError("INVALID_ARGUMENT",
+          placed ? "This group order has already been placed." : "The host cleared or changed this cart. Ask for a new link.");
+      }
+    }
     // Validate everything BEFORE clearing or mutating the cart (Swiggy #58).
     const restRows = await tx
       .select()
@@ -391,7 +413,8 @@ export async function addToCart(
     }
 
     const nextNotes =
-      sanitizedNotes !== undefined ? sanitizedNotes : (existingItem?.notes ?? "");
+      guest ? appendGuestNote(existingItem?.notes ?? "", guest.name, input.quantity)
+        : sanitizedNotes !== undefined ? sanitizedNotes : (existingItem?.notes ?? "");
 
     await tx
       .insert(cartItems)
