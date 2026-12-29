@@ -219,13 +219,3 @@ The [26 December run](./evals/2026-12-26_report.md) scored 45/52. After it, we s
 Replies were slower than on 26 December, when p50 was 3.6 s. We haven't found out why.
 
 The [December 21 report](./evals/latest_report.md) also says 47/52, but the grading was looser then, so don't compare the two. And zero violations in one run doesn't mean there will never be one.
-
-## AI usage log
-
-This was built for India AI Open Round 2 with a lot of help from AI coding tools. Here's who did what.
-
-- **Antigravity / Gemini** did most of the scaffolding, tests, debugging and docs. That covers turning the brief into a Drizzle schema, shared commerce code and the MCP server, and keeping the diet, allergen, budget and checkout rules in TypeScript and Postgres where a prompt can't change them.
-- It also got Gemini 3.5 tool calls working with the pinned `@ai-sdk/google@1.2.18`, using a small `fetch` wrapper that sends each `thoughtSignature` back. On Day 4 it ran the 52 evals and fixed failover on `RetryError` and how allergens are explained. On Day 5 it added a retry for slow Neon connections and better prompts for voice.
-- The original deployment and browser flows were checked by hand.
-- **Codex** updated checkout, tracking, provider handling, demo sessions, eval checks, Next.js (15.5.31) and tests, working in a separate copy.
-- **Claude Code** (26 and 27 December) tested the live app and MCP server. It fixed spicy searches, missing previews after cart edits, refusals with no reason and cut-off menus, and wrote tests for them. It added group orders and the MCP hints, moved the functions next to the database, ran the evals above, split the three longest functions into smaller steps, and rewrote these docs in plainer English.
