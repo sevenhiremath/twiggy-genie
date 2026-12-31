@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { GroupOrder } from "@/components/GroupOrder";
+import { Group } from "@/components/food/Group";
+import { Shell } from "@/components/food/Shell";
+import { GUEST } from "@/lib/food/list";
 
 export const metadata: Metadata = {
   title: "Join a Twiggy group order",
@@ -8,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default async function GroupPage({ params }: { params: Promise<{ token: string }> }) {
-  return <GroupOrder token={(await params).token} />;
+  return <Shell city={GUEST.city} signedIn={false} login={null}><Group token={(await params).token} /></Shell>;
 }

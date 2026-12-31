@@ -7,6 +7,8 @@ import { users, type DietType } from "@/db/schema";
 import { getSessionSecretBytes, type AuthUser } from "@/lib/auth/session";
 import { ALLERGEN_SYNONYMS, CANONICAL_DIETS } from "@/lib/constants";
 import { DomainError } from "@/lib/errors";
+import { byPerson } from "@/lib/food/group";
+import { stricterDiet } from "@/lib/guardrails/diet";
 import { addToCart, viewCart } from "./cart";
 import { getMenu } from "./restaurants";
 
@@ -58,13 +60,15 @@ async function openLink(token: string) {
 
 /** The host's cart must stay safe for the host, and each dish safe for the friend who picks it. */
 export function strictestProfile(host: AuthUser, guest: GuestProfile): AuthUser {
-  const diet = CANONICAL_DIETS.indexOf(guest.diet) < CANONICAL_DIETS.indexOf(host.diet) ? guest.diet : host.diet;
   return {
-    ...host, diet,
+    ...host,
+    diet: stricterDiet(host.diet, guest.diet),
     allergens: [...new Set([...host.allergens, ...guest.allergens])],
     chatBudgetPaise: host.defaultBudgetPaise ?? undefined,
   };
 }
+
+const firstName = (host: AuthUser) => host.name.trim().split(/\s+/)[0] || "Your friend";
 
 /** What a friend may see. Never includes the host's address, email, diet or allergens. */
 export async function viewGroup(token: string, guest: GuestProfile) {
@@ -77,14 +81,15 @@ export async function viewGroup(token: string, guest: GuestProfile) {
   const safe = menu.items.filter((i) => i.safety.allowed_for_user);
   return {
     open,
-    host_name: host.name.trim().split(/\s+/)[0] || "Your friend",
+    host_name: firstName(host),
     restaurant: { name: menu.restaurant.name, cuisine: menu.restaurant.cuisine, rating: menu.restaurant.rating },
     hidden_count: menu.items.length - safe.length,
     menu: safe.map((i) => ({
       id: i.id, name: i.name, price_inr: i.price_inr, veg_type: i.veg_type,
       spice_level: i.spice_level, allergens: i.allergens, rating: i.rating,
     })),
-    items: open ? cart.items.map((i) => ({ name: i.name, quantity: i.quantity, notes: i.notes })) : [],
+    people: open ? byPerson(cart.items, firstName(host)) : [],
+    delivery_inr: open ? cart.pricing.delivery_fee_inr : 0,
     total_inr: open ? cart.pricing.grand_total_inr : 0,
   };
 }
@@ -99,7 +104,7 @@ export async function addGuestItem(token: string, input: z.infer<typeof GuestIte
     );
   } catch (err) {
     if (err instanceof DomainError && err.code === "BUDGET_EXCEEDED") {
-      throw new DomainError("BUDGET_EXCEEDED", "That would take the group over the host's budget. Try something smaller.");
+      throw new DomainError("BUDGET_EXCEEDED", `That would take the order over ${firstName(host)}'s limit. Try something smaller.`);
     }
     if (err instanceof DomainError && (err.code === "DIET_VIOLATION" || err.code === "ALLERGEN_CONFLICT")) {
       throw new DomainError(err.code, "That dish isn't safe for everyone in this order. Please pick another.");

@@ -262,3 +262,61 @@
 .food.home .ask h1{font-size:min(7.4vw,28px)}.food.home .ask .ai{font-size:min(6vw,22px)}
 .food.home .filters :is(select,button,label){font-size:13px;padding:0 3px;gap:5px;white-space:nowrap}.food.home .filters select{padding:0 2px 0 5px}
 }
+/* the group order page only */
+.food:has(.group) .top nav{display:none}
+.food .group{max-width:1320px;padding-top:10px}
+.food .group h1{font-size:clamp(28px,3.2vw,46px)}
+.food .group h2{font-size:26px;font-weight:800;line-height:1.2}
+.food .group .btn{min-height:50px;padding:6px 26px;font-size:19px}
+.food .group .place{font-weight:650;margin-top:4px}
+.food .group.over{text-align:center;padding-top:60px}.food .group.over .btn{margin-top:24px}
+.food .whoami{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.food .whoami>*{flex:1 1 200px;min-width:0}
+.food .whoami :is(input:not([type=checkbox]),select,summary){width:100%;height:50px;border-radius:14px;padding:0 16px;background:#fff;color:#111;font-size:17px;font-weight:600}
+.food .whoami details{position:relative}
+.food .whoami summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;white-space:nowrap;text-decoration:none}
+.food .whoami summary::-webkit-details-marker{display:none}
+.food .whoami summary span{overflow:hidden;text-overflow:ellipsis}
+.food .whoami summary::after{content:"";flex:none;width:8px;height:8px;border:solid #111;border-width:0 2px 2px 0;rotate:45deg;translate:0 -2px}
+.food .whoami details div{position:absolute;z-index:3;inset:56px 0 auto;background:#fff;color:#111;border-radius:14px;padding:8px 16px;box-shadow:0 8px 30px #0008}
+.food .whoami label{display:flex;gap:10px;align-items:center;min-height:42px;font-weight:650;cursor:pointer}
+.food .whoami label input{width:19px;height:19px;accent-color:#111}
+.food .whoami label :focus-visible{outline-color:var(--c)}
+.food .sides{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-items:start;margin-top:18px}
+.food .sides [aria-busy=true]{opacity:.45}
+.food .menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px 20px}
+.food .menu article{display:flex;flex-direction:column}
+.food .menu img{display:block;width:100%;aspect-ratio:1.4;object-fit:cover;border-radius:18px}
+.food .group article p{font-size:16px}
+.food .group article .name{font-size:21px;margin:10px 0 2px}
+.food .act{display:flex;gap:8px;margin-top:auto;padding-top:10px}
+.food .act select{flex:1;min-width:0;height:50px;border:2px solid #fff;border-radius:14px;padding:0 0 0 6px;font-size:15px;font-weight:650}
+.food .act option{color:#111;background:#fff}
+.food .group .act .btn{flex:none;padding:6px 18px}.food .group .act .btn:only-child{flex:1}
+.food .more-food{margin-top:28px}.food .menu:empty+.more-food{margin-top:0}
+.food .group .more-food h2{font-size:22px}
+.food .more-food>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:0 32px;margin-top:10px}
+.food .more-food article{border-top:2px solid #ffffff40;padding:10px 0 14px}
+.food .hid{margin-top:20px;font-weight:650}
+.food .person{margin-top:14px}.food .person b{font-size:19px}
+.food .group :is(.person p,.total){display:flex;justify-content:space-between;gap:12px}
+.food .total{border-top:2px solid;margin-top:14px;padding-top:10px;font-size:22px;font-weight:800}
+.food .group .small{font-size:15px;margin-top:8px}
+.food .toast{position:fixed;z-index:4;left:50%;translate:-50% 0;bottom:78px;width:max-content;max-width:calc(100% - 32px);background:#111;border-radius:16px;padding:12px 22px;font-size:18px;font-weight:700;text-align:center;box-shadow:0 6px 24px #0007;pointer-events:none}
+.food .toast:empty{display:none}
+.food .group .see{display:none;position:fixed;z-index:3;left:50%;translate:-50% 0;bottom:14px;width:max-content;max-width:calc(100% - 32px);box-shadow:0 6px 24px #0007}
+.food .group dialog{margin:auto;border:3px solid #fff;border-radius:24px;background:var(--c);color:#fff;padding:0;width:min(460px,calc(100% - 32px));max-height:80vh}
+.food .group dialog>div{padding:24px}
+.food .group dialog::backdrop{background:#000a}
+.food .group dialog .btn{width:100%;margin-top:18px}
+@media(max-width:1100px){.food .sides{gap:32px;grid-template-columns:minmax(0,1fr) 290px}.food .menu{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){
+.food .group{padding-top:6px}
+.food .sides{grid-template-columns:minmax(0,1fr)}.food .group .see{display:flex}
+.food .menu{gap:20px 12px}.food .menu img{aspect-ratio:1.5}
+.food .menu .name{flex-direction:column;gap:0}.food .group article .name{font-size:18px}.food .group article p{font-size:15px}
+.food .menu .act{flex-direction:column}.food .group .menu .act .btn{padding:4px 14px}.food .menu .act select{flex:none;width:100%;height:44px}
+.food .whoami{gap:8px;margin-top:10px}.food .whoami>*{flex:1 1 calc(50% - 4px)}.food .whoami>input{flex:1 1 100%}
+.food .whoami :is(input:not([type=checkbox]),select,summary){height:46px;font-size:16px;padding:0 12px}
+}
+@media(max-width:380px){.food .group .see{font-size:16px;padding:6px 18px}.food .whoami :is(select,summary){font-size:15px;padding:0 6px 0 10px}}

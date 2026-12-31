@@ -6,8 +6,10 @@ import { users } from "@/db/schema";
 import { createEvalUserAndToken, validateEvalTokenBody } from "@/lib/auth/eval-token";
 import { getUserByBearerToken, signSessionJwt, verifySessionJwt, type AuthUser } from "@/lib/auth/session";
 import { addToCart, appendGuestNote, viewCart } from "@/lib/commerce/cart";
+import { getMenu } from "@/lib/commerce/restaurants";
 import { placeOrder, previewOrder } from "@/lib/commerce/checkout";
-import { addGuestItem, createGroupLink, GuestItemSchema, viewGroup } from "@/lib/commerce/group";
+import { byPerson, bySize, sizeOf } from "@/lib/food/group";
+import { addGuestItem, createGroupLink, GuestItemSchema, strictestProfile, viewGroup } from "@/lib/commerce/group";
 
 const ids: string[] = [];
 async function host(diet = "veg", budget: number | null = null): Promise<AuthUser> {
@@ -61,6 +63,54 @@ describe("group orders", () => {
     await expect(addGuestItem(token, { ...asha, dish_id: "D0012", quantity: 5 }))
       .rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
     expect((await viewCart(user)).items).toHaveLength(1);
+  });
+
+  it("only offers a Jain friend Jain food, also when the host is veg", async () => {
+    const user = await host("veg");
+    await start(user);
+    const { token } = await createGroupLink(user);
+    const { items } = await getMenu({ ...user, diet: "jain" }, { restaurant_id: "R001" });
+    const jain = items.filter((i) => i.jain_friendly && i.safety.allowed_for_user).map((i) => i.id);
+    const notJain = items.find((i) => i.veg_type === "veg" && !i.jain_friendly)!;
+    expect((await viewGroup(token, { diet: "jain", allergens: [] })).menu.map((d) => d.id).sort()).toEqual(jain.sort());
+    await expect(addGuestItem(token, { ...asha, diet: "jain", dish_id: notJain.id })).rejects.toMatchObject({ code: "DIET_VIOLATION" });
+  });
+
+  it("uses the stricter diet, whoever has it", () => {
+    const strict = ["jain", "veg", "eggetarian", "nonveg"] as const;
+    for (const [i, a] of strict.entries()) for (const [j, b] of strict.entries()) {
+      expect(strictestProfile({ diet: a, allergens: [] } as unknown as AuthUser, { diet: b, allergens: [] }).diet).toBe(strict[Math.min(i, j)]);
+    }
+  });
+
+  it("shows who ordered what, and it adds up to the food on the bill", async () => {
+    const user = await host();
+    await start(user);
+    const { token } = await createGroupLink(user);
+    await addGuestItem(token, { ...asha, dish_id: "D0001", quantity: 2 });
+    await addGuestItem(token, { ...asha, name: "Ravi", dish_id: "D0005" });
+    const seen = await viewGroup(token, { diet: "nonveg", allergens: [] });
+    expect(seen.people.map((p) => [p.name, p.host, p.dishes.map((d) => d.quantity)])).toEqual([[seen.host_name, true, [1]], ["Asha", false, [2]], ["Ravi", false, [1]]]);
+    const cart = await viewCart(user);
+    expect(seen.people.flatMap((p) => p.dishes).reduce((sum, d) => sum + d.total_inr, 0)).toBeCloseTo(cart.pricing.item_total_inr);
+    expect([seen.total_inr, seen.delivery_inr]).toEqual([cart.pricing.grand_total_inr, cart.pricing.delivery_fee_inr]);
+  });
+
+  it("splits a dish by the names in its note", () => {
+    const line = (quantity: number, notes: string) => [{ name: "Vada Pav", quantity, unit_price_inr: 92.5, notes }];
+    const split = (quantity: number, notes: string) => byPerson(line(quantity, notes), "Rohan").map((p) => [p.name, p.dishes[0].quantity]);
+    expect(split(4, "Asha ×1, Ravi ×1, Asha ×1")).toEqual([["Rohan", 1], ["Asha", 2], ["Ravi", 1]]);
+    expect(split(1, "Asha ×1, Ravi ×2")).toEqual([["Asha", 1]]); // the host took some off
+    expect(split(2, "less spicy, no onion")).toEqual([["Rohan", 2]]);
+    expect(JSON.stringify(byPerson(line(2, "ring the back door, Asha ×1"), "Rohan"))).not.toContain("back door");
+    expect(byPerson(line(2, "Rohan ×1"), "Rohan").map((p) => p.host)).toEqual([true, false]); // a friend with the host's name
+  });
+
+  it("puts sizes of one dish together, cheapest first", () => {
+    const d = (id: string, name: string, price_inr: number, allergens: string[] = []) => ({ id, name, price_inr, spice_level: 2, allergens });
+    const [vada, dosa] = bySize([d("1", "Vada Pav (Large)", 120), d("2", "Vada Pav", 90), d("3", "Vada Pav", 90), d("4", "Vada Pav", 90, ["peanut"]), d("5", "Masala Dosa (Regular)", 200)]);
+    expect(vada.map((x) => x.id)).toEqual(["2", "4", "1"]);
+    expect([sizeOf(vada[0].name), sizeOf(vada[2].name), sizeOf(dosa[0].name)]).toEqual(["", "Large", "Regular"]);
   });
 
   it("closes once the host orders", async () => {
