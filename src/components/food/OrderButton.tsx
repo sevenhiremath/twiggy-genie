@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { loginFor } from "@/lib/auth/next";
 import type { Food } from "@/lib/food/pick";
 
-const WAITING = "twiggy_order";
 type Dish = Pick<Food, "id" | "restaurantId">;
 
 async function add(dish: Dish, clear = false) {
@@ -18,13 +18,6 @@ async function add(dish: Dish, clear = false) {
   return { code: body?.error?.code as string | undefined, message: (body?.error?.message as string | undefined) ?? "Couldn't add that. Please try again." };
 }
 
-/** The dish someone tapped "Order this" on before signing in. Read once, then forgotten. */
-export function takeWaitingDish(): Dish | null {
-  const saved = sessionStorage.getItem(WAITING);
-  sessionStorage.removeItem(WAITING);
-  try { return saved ? JSON.parse(saved) : null; } catch { return null; }
-}
-
 export function OrderButton({ dish }: { dish: Dish }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -36,10 +29,7 @@ export function OrderButton({ dish }: { dish: Dish }) {
     try {
       const problem = await add(dish, clear);
       if (!problem) return router.push("/cart");
-      if (problem.code === "UNAUTHORIZED") {
-        sessionStorage.setItem(WAITING, JSON.stringify({ id: dish.id, restaurantId: dish.restaurantId }));
-        return router.push("/login");
-      }
+      if (problem.code === "UNAUTHORIZED") return router.push(loginFor(`/dish/${dish.id}`));
       if (problem.code === "MIXED_RESTAURANT_CART") setMixed(true);
       else setError(problem.message);
     } catch {

@@ -8,21 +8,3 @@
 body{background:#fff;color:#171819;font-family:"Geist Variable",Arial,sans-serif}
 button:not(:disabled){cursor:pointer}
 button:focus-visible,a:focus-visible{outline:3px solid #dd3729;outline-offset:3px}
-.brand,.entry,.login-sheet h1{display:flex;align-items:center}
-.brand,.login-sheet h1{gap:10px;font-size:21px;font-weight:740;letter-spacing:-.055em;white-space:nowrap}
-.login-sheet form>button:hover{background:#353535}
-.login-sheet>p:first-of-type{color:#626367;font-size:15px;margin:12px 0 26px}
-.entry{min-height:100dvh;justify-content:center;padding:28px 22px}
-.login-sheet{width:min(100%,380px)}
-.login-sheet h1{font-size:29px;line-height:1.2}
-.login-sheet .mark{width:42px;height:42px}
-.login-sheet>p:first-of-type{margin:16px 0 5px;font-size:14px}
-.login-sheet input,.login-sheet select{background:white;font-size:16px;border-radius:9px}
-.login-sheet>button,.login-sheet form>button{border-radius:10px;min-height:48px}
-.login-sheet form>button{background:#191919}
-.login-sheet>button+p{font-size:12px;color:#636468}
-@media(max-width:560px){
-.brand{font-size:17px;gap:6px}
-.mark{width:28px;height:28px}
-}
-@media(max-width:370px){.brand .mark{display:none}.brand{font-size:15px}}

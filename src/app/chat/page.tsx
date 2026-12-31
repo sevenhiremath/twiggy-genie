@@ -1,11 +1,12 @@
 import { desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { getDb, withDbReadRetry } from "@/db";
 import { chatMessages, chatSessions } from "@/db/schema";
-import { AuthForm } from "@/components/AuthForm";
 import { Chat } from "@/components/food/Chat";
 import { Shell } from "@/components/food/Shell";
 import type { InitialChatMessage, LanguageMode } from "@/components/types";
+import { loginFor } from "@/lib/auth/next";
 import { getCookieAuthUser, serializeUser } from "@/lib/auth/session";
 import { getUserPreferenceMemory } from "@/lib/commerce/memory";
 import { listFood } from "@/lib/food/list";
@@ -17,13 +18,7 @@ export const metadata: Metadata = { title: "Chat | Twiggy Genie" };
 export default async function ChatPage() {
   const user = await getCookieAuthUser();
 
-  if (!user) {
-    return (
-      <main className="entry">
-      <AuthForm />
-      </main>
-    );
-  }
+  if (!user) redirect(loginFor("/chat"));
 
   const [foods, memory, recentSessions] = await Promise.all([
     listFood(user),

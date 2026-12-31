@@ -1,18 +1,16 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { AuthForm } from "@/components/AuthForm";
+import { Login } from "@/components/food/Login";
+import { Shell } from "@/components/food/Shell";
+import { safeNext } from "@/lib/auth/next";
 import { getCookieAuthUser } from "@/lib/auth/session";
+import { GUEST } from "@/lib/food/list";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Log in | Twiggy Genie" };
 
-export default async function LoginPage() {
-  const user = await getCookieAuthUser();
-  if (user) {
-    redirect("/");
-  }
-
-  return (
-    <main className="entry">
-      <AuthForm />
-    </main>
-  );
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  const next = safeNext((await searchParams).next);
+  if (await getCookieAuthUser()) redirect(next);
+  return <Shell city={GUEST.city} signedIn={false} login={null}><Login next={next} /></Shell>;
 }

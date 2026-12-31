@@ -2,6 +2,7 @@ import Link from "next/link";
 import { OneDish } from "@/components/food/OneDish";
 import { OrderButton } from "@/components/food/OrderButton";
 import { Shell } from "@/components/food/Shell";
+import { loginFor } from "@/lib/auth/next";
 import { getCookieAuthUser } from "@/lib/auth/session";
 import { GUEST, listFood } from "@/lib/food/list";
 import { KIND } from "@/lib/food/pick";
@@ -24,7 +25,7 @@ export default async function DishPage({ params }: { params: Promise<{ id: strin
   );
   const allergens = food.allergens.length ? `The menu lists ${food.allergens.join(", ").replaceAll("_", " ")}.` : "No allergens listed on the menu.";
   return (
-    <Shell city={(user ?? GUEST).city} signedIn={!!user}>
+    <Shell city={(user ?? GUEST).city} signedIn={!!user} login={loginFor(`/dish/${food.id}`)}>
       <main className="main">
         <OneDish food={food} text={`${KIND[food.vegType]}. Spice ${food.spice} out of 5. ${allergens}`}>
           <OrderButton dish={food} />

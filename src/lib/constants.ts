@@ -147,6 +147,10 @@ export const ALLERGEN_SYNONYMS: Record<string, string[]> = {
   egg: ["egg", "eggs", "omelette", "omelet", "anda", "ande", "bhurji"],
 };
 
+// The words people see for each diet and allergy.
+export const DIET_NAMES: Record<DietType, string> = { veg: "Veg", jain: "Jain", eggetarian: "Veg and egg", nonveg: "Everything" };
+export const ALLERGEN_NAMES: Record<string, string> = { peanut: "Peanut", dairy: "Dairy", gluten: "Gluten", egg: "Egg", soy: "Soy", shellfish: "Shellfish", tree_nut: "Tree nuts" };
+
 const SYNONYM_TO_CANONICAL_ALLERGEN = new Map<string, string>();
 for (const [canonical, synonyms] of Object.entries(ALLERGEN_SYNONYMS)) {
   SYNONYM_TO_CANONICAL_ALLERGEN.set(canonical, canonical);

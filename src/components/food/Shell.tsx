@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 /** The black photo strip and the top bar, shared by every blue page. */
-export function Shell({ children, city, signedIn, home = false }: { children: ReactNode; city: string; signedIn: boolean; home?: boolean }) {
+export function Shell({ children, city, signedIn, home = false, login = "/login" }: { children: ReactNode; city: string; signedIn: boolean; home?: boolean; login?: string | null }) {
   return (
     <div className="food">
       <div className="strip">
@@ -18,7 +18,7 @@ export function Shell({ children, city, signedIn, home = false }: { children: Re
           <nav>
             {home ? <span>{city}</span> : <Link href="/">Dishes</Link>}
             {signedIn && <Link href="/chat">Chat</Link>}
-            {signedIn ? <Link href="/cart">Cart</Link> : <Link href="/login">Log in</Link>}
+            {signedIn ? <Link href="/cart">Cart</Link> : login && <Link href={login}>Log in</Link>}
           </nav>
         </header>
         {children}

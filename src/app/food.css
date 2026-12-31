@@ -134,6 +134,30 @@
 .food .dishes.n1 article{max-width:600px}
 .food .dishes img{display:block;width:100%;aspect-ratio:var(--s);object-fit:cover;border-radius:20px}
 .food .dishes .btn{min-height:54px;padding:8px 28px;font-size:19px;margin-top:12px}
+/* logging in */
+.food .enter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px;align-items:center}
+.food .enter h1{font-size:clamp(38px,4.6vw,66px);outline:none}
+.food .enter section{width:100%;max-width:520px}
+.food .enter form{display:grid;gap:16px;margin-top:22px}
+.food .demo{margin:26px 0 8px}
+.food .field{display:grid;gap:6px;font-weight:700}
+.food .field :is(input,select){width:100%;height:58px;border-radius:16px;padding:0 20px;background:#fff;color:#111;font-size:18px;font-weight:500}
+.food .field small{font-size:15px;font-weight:500}
+.food .pass{position:relative}
+.food .pass input{padding-right:84px}
+.food .pass button{position:absolute;right:6px;top:7px;height:44px;padding:0 14px;color:var(--c);font-weight:700}
+.food .pass button:focus-visible{outline-color:var(--c)}
+.food legend{font-weight:700;padding-bottom:8px}
+.food .picks{display:flex;flex-wrap:wrap;gap:8px}
+.food .picks label{position:relative;border:2px solid #fff;border-radius:999px;min-height:48px;padding:0 18px;display:flex;align-items:center;font-weight:650}
+.food .picks input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.food .picks label:has(:checked){background:#fff;color:var(--c)}
+.food .picks label:has(:focus-visible){outline:3px solid var(--ai);outline-offset:3px}
+.food .wrong{border:2px solid #fff;border-radius:16px;padding:12px 18px;font-weight:700;margin-top:20px}
+.food .wrong .link{display:block}
+.food .or{display:flex;align-items:center;gap:16px;margin-top:28px;font-weight:650}
+.food .or::before,.food .or::after{content:"";flex:1;height:2px;background:#ffffff40}
+.food .swap{margin-top:12px}
 @media(min-width:861px){
 .food .split{max-width:1320px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 64px}
 .food .split .talk .dishes{display:none}
@@ -146,7 +170,7 @@
 }
 @media(max-width:860px){
 .food aside{display:none}
-.food .cols,.food .track{grid-template-columns:minmax(0,1fr);gap:28px}
+.food .cols,.food .track,.food .enter{grid-template-columns:minmax(0,1fr);gap:28px}.food .enter section{max-width:none}
 .food .pics{flex-direction:row}.food .pics span{flex:var(--s) 1 0;min-width:0}
 }
 @media(max-width:760px){
