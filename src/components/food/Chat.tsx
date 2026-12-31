@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { InitialChatMessage, LanguageMode, PreferenceMemory, SerializedUserProfile, ToolTraceEntry, TrackOrderData } from "@/components/types";
 import type { CheckoutPrompt, OrderLimits } from "@/db/schema";
-import { DEMO_USER_EMAIL, DEMO_USER_PASSWORD } from "@/lib/constants";
 import { beforeBill, dishesIn, limitWords, whatIDid } from "@/lib/food/chat";
 import { PHOTOS } from "@/lib/food/photos";
 import { rupees, type Food } from "@/lib/food/pick";
+import { logOut, newDemo } from "./account";
 import { Pic } from "./Shell";
 import { STEPS, useLiveOrder } from "./TrackOrder";
 import { useVoice } from "./useVoice";
@@ -98,12 +98,7 @@ export function Chat({ user, foods, usual, before, ...start }: Props) {
     // If saving fails, the next message sends the language again.
     if (session) void fetch("/api/chat", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: session, language_mode: next }) }).catch(() => {});
   };
-  const logOut = async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); window.location.replace("/login"); };
-  const newDemo = async () => {
-    const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: DEMO_USER_EMAIL, password: DEMO_USER_PASSWORD }) }).catch(() => null);
-    if (res?.ok) window.location.replace("/chat");
-    else setNote("Couldn't start a new demo. Try again in a minute.");
-  };
+  const startDemo = async () => { if (!(await newDemo("/chat"))) setNote("Couldn't start a new demo. Try again in a minute."); };
 
   // Work out what each answer shows.
   const ids: string[] = [];
@@ -135,8 +130,8 @@ export function Chat({ user, foods, usual, before, ...start }: Props) {
       <label>Reply in <select value={language} onChange={(e) => pickLanguage(e.target.value as LanguageMode)}><option value="auto">my language</option><option value="en">English</option><option value="hinglish">Hinglish</option></select></label>
       {voice.canSpeak && <button type="button" className="link" aria-pressed={voice.replies} onClick={voice.toggleReplies}>{voice.replies ? "Stop reading aloud" : "Read replies aloud"}</button>}
       <Link className="link" href="/profile">Profile</Link>
-      {user.is_eval && <button type="button" className="link" disabled={isLoading} onClick={newDemo}>Start a new demo</button>}
-      <button type="button" className="link" onClick={logOut}>Log out</button>
+      {user.is_eval && <button type="button" className="link" disabled={isLoading} onClick={startDemo}>Start a new demo</button>}
+      <button type="button" className="link" onClick={() => logOut()}>Log out</button>
     </div>
   );
 

@@ -20,8 +20,8 @@ const post = async (path: string, body: object) => {
   return { status: res.status, error: res.ok ? "" : (data?.error?.message as string | undefined) ?? "That didn't work. Please try again." };
 };
 
-export function Login({ next }: { next: string }) {
-  const [screen, setScreen] = useState<Screen>("login");
+export function Login({ next, start }: { next: string; start: Screen }) {
+  const [screen, setScreen] = useState<Screen>(start);
   const [you, setYou] = useState(EMPTY); // kept when you go back or something fails
   const [busy, setBusy] = useState<"" | "demo" | "form">("");
   const [error, setError] = useState("");

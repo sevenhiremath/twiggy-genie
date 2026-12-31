@@ -176,6 +176,31 @@
 .food .or{display:flex;align-items:center;gap:16px;margin-top:28px;font-weight:650}
 .food .or::before,.food .or::after{content:"";flex:1;height:2px;background:#ffffff40}
 .food .swap{margin-top:12px}
+/* the profile */
+.food .me{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px;align-items:start;margin-top:34px}
+.food .me form{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.food .me fieldset{min-width:0}
+.food .lead{overflow-wrap:anywhere}
+.food .me form h2{font-size:28px}
+.food .me .field+h2{margin-top:26px}
+.food .me .wrong{margin:0}
+.food .other{display:flex;gap:8px;margin-top:10px}
+.food .other input{flex:1;min-width:0;height:54px;border-radius:16px;padding:0 18px;background:#fff;color:#111}
+.food :is(.other,.connect) .btn{min-height:54px;padding:8px 26px;font-size:18px}
+.food .save{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap;margin-top:18px;font-size:19px;font-weight:700}
+.food .fits{position:sticky;top:96px}
+.food .fits h2{font-size:clamp(30px,3.2vw,46px);line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+.food .fits div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+.food .fits img{display:block;width:100%;aspect-ratio:1.4;object-fit:cover;border-radius:20px}
+.food .fits figcaption{font-weight:700;margin-top:7px}
+.food .connect{margin-top:64px;border-top:2px solid #ffffff40;padding-top:28px;max-width:760px}
+.food .connect summary{font-size:28px;font-weight:800;line-height:1.2;padding:4px 0;text-decoration:none}
+.food .connect p{margin-top:12px;max-width:62ch}
+.food .connect h3{font-size:20px;font-weight:800;margin-top:24px}
+.food .connect h3+p{margin-top:8px}
+.food .connect .do{gap:10px;margin-top:12px}
+.food .connect code{flex:1 1 300px;min-width:0;background:#fff;color:#111;border-radius:14px;padding:14px 16px;font:15px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.food .out{margin-top:44px}
 @media(min-width:861px){
 .food .split{max-width:1320px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 64px}
 .food .split .talk .dishes{display:none}
@@ -188,10 +213,15 @@
 }
 @media(max-width:860px){
 .food aside{display:none}
-.food .cols,.food .track,.food .enter{grid-template-columns:minmax(0,1fr);gap:28px}.food .enter section{max-width:none}
+.food .cols,.food .track,.food .enter,.food .me{grid-template-columns:minmax(0,1fr);gap:28px}.food .enter section{max-width:none}
 .food .pics{flex-direction:row}.food .pics span{flex:var(--s) 1 0;min-width:0}
 }
+@media(max-width:860px){
+.food .me{margin-top:24px}
+.food .fits{position:static;order:-1}.food .fits div{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}.food .fits img{border-radius:14px;aspect-ratio:1}.food .fits figcaption{display:none}
+}
 @media(max-width:760px){
+.food .save .btn{width:100%}
 .food .item{grid-template-columns:118px minmax(0,1fr);gap:14px}.food .item .name{font-size:19px}.food .item .facts{font-size:15px}
 .food .wrap{padding:0 16px}.food .strip{padding:11px 14px}.food .strip a{display:block;margin:3px 0 0}
 .food .top{align-items:start}.food .top nav{gap:4px 16px}

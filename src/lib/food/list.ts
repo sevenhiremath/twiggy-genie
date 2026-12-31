@@ -7,6 +7,7 @@ import { getAllergenConflicts } from "@/lib/guardrails/allergens";
 import { isDietAllowed } from "@/lib/guardrails/diet";
 import { computeDistanceKm, computeSingleDishEta, computeTravelMinutes } from "@/lib/guardrails/eta";
 import { computeSingleDishEstimatedTotalPaise, deliveryFeePaiseForDistance, paiseToInr } from "@/lib/guardrails/pricing";
+import { PHOTOS } from "./photos";
 import { baseName, type Food } from "./pick";
 
 export type Eater = Pick<AuthUser, "city" | "lat" | "lng" | "diet" | "allergens">;
@@ -60,6 +61,15 @@ export async function listFood(eater: Eater): Promise<Food[]> {
       };
     })
     .sort((a, b) => b.rating - a.rating || Number(a.name !== a.base) - Number(b.name !== b.base) || a.id.localeCompare(b.id));
+}
+
+export interface Fits { city: string; count: number; photos: string[] }
+
+/** How many dishes someone can order, and four of them to show. */
+export async function whatFits(eater: Eater): Promise<Fits> {
+  const foods = await listFood(eater);
+  const names = new Set(foods.map((f) => f.base));
+  return { city: eater.city, count: foods.length, photos: Object.keys(PHOTOS).filter((n) => names.has(n)).slice(0, 4) };
 }
 
 /** Why a dish isn't in someone's list, and whether changing their profile would help. */
