@@ -239,26 +239,26 @@
 /* on a phone, Speak turns into Send once you type */
 .food .say:has(.speak):has(input:placeholder-shown) .send,.food .say:not(:has(input:placeholder-shown)) .speak{display:none}
 }
-/* the landing page only: a small opening, so the food shows without scrolling */
-.food.home .strip{padding:9px 20px;font-size:clamp(17px,1.5vw,21px)}
-.food.home .top{padding-top:12px}
-.food.home .ask{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1120px;margin:auto;padding:12px 0 20px}
-.food.home .ask h1{grid-column:1/-1;font-size:clamp(28px,3.2vw,46px)}
-.food.home .find{max-width:none;margin:0}
-.food.home .find input{height:60px}
-.food.home .ask .ai{max-width:none;margin:0;padding:14px 24px;font-size:clamp(22px,2vw,28px);line-height:32px}
-.food.home .filters{padding-bottom:16px}
+/* the landing page only: less empty space, so the food shows without scrolling */
+.food.home .ask{padding:12px 0 16px}
+.food.home .ask h1{font-size:clamp(28px,3.2vw,46px)}
+.food.home .find{margin-top:12px}.food.home .find input{height:56px}
+.food.home .ask .ai{margin-top:10px;padding:12px 24px}
+.food.home .filters{padding-bottom:14px}
+@media(min-width:900px){
+/* the heading sits between the logo and the links */
+.food.home .ask{margin-top:-42px;padding-top:0}.food.home .ask h1{position:relative;width:max-content;margin:auto}
+}
 @media(max-width:760px){
-.food.home .strip{padding:8px 12px;font-size:15px}
-.food.home .ask{grid-template-columns:minmax(0,1fr);gap:8px;padding:6px 0 12px}
-.food.home .find input{height:50px;font-size:18px;padding:0 18px}.food.home .ask .ai{padding:10px 16px}
+.food.home .top{padding-top:10px}
+.food.home .ask{padding:4px 0 12px}
+.food.home .find{margin-top:8px}.food.home .find input{height:50px}
+.food.home .ask .ai{margin-top:8px;padding:12px 10px;font-size:min(6.4vw,26px)}
 .food.home .filters :is(select,button,label){height:42px}.food.home .filters select{padding:0 2px 0 8px}
-.food.home .row{gap:22px 12px}.food.home .row .card{width:calc(50% - 6px)!important}.food.home .row .card img{aspect-ratio:1.25}
-.food.home .row .card .name{flex-direction:column;gap:2px;font-size:19px;margin-top:9px}.food.home .row .card :is(.facts,.serves){font-size:15px}
 }
 @media(max-width:380px){
-.food.home .strip{font-size:14px}.food.home .strip a{margin-top:0}
 .food.home .top{align-items:center}.food.home .logo{font-size:20px}.food.home .top nav{gap:4px 12px;font-size:16px}
+.food.home .strip{font-size:14px;padding:8px 10px}.food.home .find input{padding:0 16px;font-size:18px}
+.food.home .ask h1{font-size:min(7.4vw,28px)}.food.home .ask .ai{font-size:min(6vw,22px)}
 .food.home .filters :is(select,button,label){font-size:13px;padding:0 3px;gap:5px;white-space:nowrap}.food.home .filters select{padding:0 2px 0 5px}
-.food.home .ask h1{font-size:min(7.4vw,28px)}.food.home .ask .ai{font-size:min(5.6vw,22px)}
 }
