@@ -8,7 +8,7 @@ export function Shell({ children, city, signedIn, home = false }: { children: Re
       <div className="strip">
         {/* Fades in on the first screen only, so it doesn't replay on every page. */}
         <p className={home ? "late" : undefined}>
-          Every photo here is real. Not fake, not AI. Real people took every one.
+          No AI photos here. Real people took every one.
           <Link href="/photos">See who took them</Link>
         </p>
       </div>
