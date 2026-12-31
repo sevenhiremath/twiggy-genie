@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/geist";
 import "./globals.css";
+import "./food.css";
 
 export const metadata: Metadata = {
   title: "Twiggy Genie",

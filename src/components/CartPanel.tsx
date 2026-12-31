@@ -221,7 +221,7 @@ export function CartPanel({
               Your cart is empty
             </p>
             <p className="mt-1 text-[11px] text-stone-400">
-              Pick something in chat to see it here.
+              Pick a dish to see it here.
             </p>
           </div>
         ) : (

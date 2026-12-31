@@ -42,7 +42,7 @@ export function AuthForm() {
         setError(body?.error?.message ?? "Couldn't start the demo. Please try again.");
         return;
       }
-      window.location.replace("/");
+      window.location.replace(window.location.pathname === "/chat" ? "/chat" : "/");
     } catch {
       setError("Can't reach the server. Check your connection and try again.");
     } finally {
@@ -71,7 +71,7 @@ export function AuthForm() {
         setError(body?.error?.message ?? "That didn't work. Please try again.");
         return;
       }
-      window.location.replace("/");
+      window.location.replace(window.location.pathname === "/chat" ? "/chat" : "/");
     } catch {
       setError("Can't reach the server. Check your connection and try again.");
     } finally {

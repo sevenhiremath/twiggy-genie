@@ -223,7 +223,7 @@ export function ChatPane({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: DEMO_USER_EMAIL, password: DEMO_USER_PASSWORD }) });
       if (!response.ok) throw Error();
-      window.location.replace("/");
+      window.location.replace("/chat");
     } catch { setResetError(true); setResetting(false); }
   };
   const latest = initialMessages.at(-1);
@@ -463,7 +463,7 @@ export function ChatPane({
   return (
     <section className="chat">
       <header>
-        <div className="brand"><Bowl/>Twiggy Genie</div>
+        <Link href="/" className="brand"><Bowl/>Twiggy Genie</Link>
         <span className="location">{user.is_eval ? "Demo" : user.city}</span>
         <nav>
           <button title="Start new chat" disabled={isLoading || resetting} onClick={handleNewChat}><PlusCircle/> <span>New chat</span></button>

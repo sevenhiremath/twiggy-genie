@@ -189,7 +189,7 @@ export function ProfileForm({ initialUser }: ProfileFormProps) {
           <Link
             href="/"
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
-            aria-label="Back to Genie chat"
+            aria-label="Back to all dishes"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
