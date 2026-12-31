@@ -2,7 +2,7 @@ import type { DietType, VegType } from "@/db/schema";
 import { orderLimits, wantsSpicy } from "@/lib/agent/limits";
 import { normalizeAllergens } from "@/lib/constants";
 import { getAllergenConflicts } from "@/lib/guardrails/allergens";
-import { isDietAllowed } from "@/lib/guardrails/diet";
+import { isDietAllowed, stricterDiet } from "@/lib/guardrails/diet";
 
 /** One dish as the food pages show it. */
 export interface Food {
@@ -122,8 +122,6 @@ export function why(f: Food, wants: Wants): string {
   return bad.length ? `${start} Just so you know, ${join(bad)}. It's the closest I have.` : start;
 }
 
-const STRICTEST_FIRST: DietType[] = ["jain", "veg", "eggetarian", "nonveg"];
-
 /** Adds the new wishes to the old ones. A tighter diet stays, and allergies are never dropped. */
 export function merge(before: Wants, next: Wants): Wants {
   const allergens = [...new Set([...(before.allergens ?? []), ...normalizeAllergens(next.allergens ?? [])])];
@@ -133,7 +131,7 @@ export function merge(before: Wants, next: Wants): Wants {
     ...clean,
     // A named dish beats "snack or meal", and a new kind of food replaces an old dish name.
     ...(next.words ? { type: undefined, surprise: false } : next.type ? { words: undefined } : {}),
-    diet: STRICTEST_FIRST.find((d) => d === before.diet || d === next.diet),
+    diet: before.diet ? stricterDiet(before.diet, next.diet) : next.diet,
     allergens: allergens.length ? allergens : undefined,
   };
 }

@@ -106,7 +106,46 @@
 .food .credits{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:30px 20px;margin-top:34px}
 .food .credits img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:18px;margin-bottom:10px}
 .food .credits b{font-size:19px}
+/* the chat */
+.food .chat-start .say{flex-wrap:wrap;max-width:860px;margin-top:26px}
+.food .chat-start .answers{margin:24px 0 14px}
+.food .chat-start .settings{justify-content:center;margin-top:30px}
+.food .limits{flex:1 1 100%;font-weight:700;padding:0 4px}
+.food .chatting{max-width:860px}
+.food .side{display:flex;flex-direction:column;min-height:62vh;min-width:0}
+.food .talk{display:grid;gap:26px;padding-bottom:20px}
+.food .talk>*{min-width:0;overflow-wrap:anywhere}
+.food .you{justify-self:end;max-width:82%;border:2px solid #fff;border-radius:26px;padding:12px 22px;font-size:20px;line-height:1.35}
+.food .genie{display:grid;gap:14px;justify-items:start}
+.food .genie>*{max-width:100%}
+.food .big{font-size:clamp(24px,2.1vw,30px);font-weight:800;line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
+.food .long{font-size:19px;white-space:pre-wrap}
+.food summary{font-size:16px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+.food details ul{list-style:disc;padding:6px 0 0 20px}
+.food .genie .bill,.food .now{width:100%;max-width:460px}
+.food .now .bar{margin-top:0}
+/* the box you type in stays in reach */
+.food .chatting .say{position:sticky;bottom:0;z-index:2;flex-wrap:wrap;gap:8px;width:100%;max-width:none;margin:auto 0 0;padding:16px 0;background:var(--c)}
+.food .settings{align-items:center;font-size:16px}
+.food .settings select{height:44px;border:2px solid #fff;border-radius:12px;padding:0 8px;font-weight:650;cursor:pointer}
+.food .settings option{color:#111;background:#fff}
+.food .dishes{display:flex;flex-wrap:wrap;gap:24px 20px;width:100%}
+.food .dishes article{flex:var(--s) 1 0;min-width:0}
+.food .dishes.n1 article{max-width:600px}
+.food .dishes img{display:block;width:100%;aspect-ratio:var(--s);object-fit:cover;border-radius:20px}
+.food .dishes .btn{min-height:54px;padding:8px 28px;font-size:19px;margin-top:12px}
+@media(min-width:861px){
+.food .split{max-width:1320px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 64px}
+.food .split .talk .dishes{display:none}
+.food aside{position:sticky;top:90px;align-self:start}
+.food aside .dishes{flex-direction:column}
+.food aside article{flex:none!important;width:100%;max-width:none!important}
+.food aside .dishes:not(.n1) article:has(img){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:center}
+.food aside .n3{gap:14px}
+.food aside .n3 article:has(img){grid-template-columns:minmax(0,.85fr) minmax(0,1fr)!important}
+}
 @media(max-width:860px){
+.food aside{display:none}
 .food .cols,.food .track{grid-template-columns:minmax(0,1fr);gap:28px}
 .food .pics{flex-direction:row}.food .pics span{flex:var(--s) 1 0;min-width:0}
 }
@@ -122,4 +161,7 @@
 .food .main{padding-top:20px}.food .answers{gap:10px;margin-top:22px}.food .answers button{font-size:17px;border-radius:18px}.food .answers img{aspect-ratio:1}.food .answers span{padding:12px 6px 14px}
 .food .one{grid-template-columns:minmax(0,1fr);gap:18px}.food .do>.btn{flex:1 1 100%}
 .food .say{gap:8px}.food .say input{padding:0 20px;font-size:17px}.food .say .btn{padding:8px 22px}
+.food .dishes{gap:18px 12px}.food .dishes:not(.n1) article{flex:1 1 40%}.food .dishes:not(.n1) img{aspect-ratio:1.33}.food .dishes:not(.n1) .name{flex-direction:column;gap:2px;font-size:19px}.food .dishes .facts{font-size:15px}.food .dishes .btn{width:100%;padding:8px 10px;font-size:17px}
+/* on a phone, Speak turns into Send once you type */
+.food .say:has(.speak):has(input:placeholder-shown) .send,.food .say:not(:has(input:placeholder-shown)) .speak{display:none}
 }

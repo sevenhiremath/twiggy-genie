@@ -247,7 +247,20 @@ export const chatSessions = pgTable(
   (t) => [index("chat_sessions_user_idx").on(t.userId, t.updatedAt)]
 );
 
+/** The bill as the chat shows it. */
+export interface Bill {
+  place: string;
+  items: { name: string; quantity: number; total: number }[];
+  food: number;
+  delivery: number;
+  tax: number;
+  total: number;
+  address: string;
+}
+
 export interface CheckoutPrompt {
+  /** Missing on messages saved before the chat drew its own bill. */
+  bill?: Bill;
   confirmationId: string;
   step: 1 | 2;
   totalPaise: number;

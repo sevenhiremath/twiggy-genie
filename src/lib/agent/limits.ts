@@ -1,4 +1,5 @@
-import { ALLERGEN_SYNONYMS, CANONICAL_DIETS } from "@/lib/constants";
+import { ALLERGEN_SYNONYMS } from "@/lib/constants";
+import { stricterDiet } from "@/lib/guardrails/diet";
 import type { AuthUser } from "@/lib/auth/session";
 import type { OrderLimits } from "@/db/schema";
 
@@ -56,10 +57,9 @@ export function applySpice<T extends { min_spice_level?: number | null; max_spic
 }
 
 export function applyLimits(user: AuthUser, limits: OrderLimits): AuthUser {
-  const diet = limits.diet && CANONICAL_DIETS.indexOf(limits.diet) < CANONICAL_DIETS.indexOf(user.diet)
-    ? limits.diet : user.diet;
   return {
-    ...user, diet,
+    ...user,
+    diet: stricterDiet(user.diet, limits.diet),
     allergens: [...new Set([...user.allergens, ...(limits.allergens ?? [])])],
     defaultBudgetPaise: limits.budget ? Math.min(limits.budget, user.defaultBudgetPaise ?? Infinity) : user.defaultBudgetPaise,
     chatBudgetPaise: limits.budget,

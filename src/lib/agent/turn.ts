@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { formatDataStreamPart, type DataStreamWriter } from "ai";
 import type { CheckoutPrompt } from "@/db/schema";
 import type { AuthUser } from "@/lib/auth/session";
+import { rupees } from "@/lib/food/pick";
 import { PreviewOrderDataSchema } from "@/lib/mcp/schemas";
 import type { LlmProvider, UsageTelemetry } from "./model";
 import { receipt } from "./receipt";
@@ -25,6 +26,8 @@ export interface ToolTraceEntry {
   error_code?: string;
   error_message?: string;
   note?: string;
+  /** Dishes this step returned, so the chat can show their photos. */
+  dish_ids?: string[];
 }
 
 export interface AgentRunResult {
@@ -184,6 +187,28 @@ function toModelPayload(toolName: string, envelope: McpEnvelope): unknown {
   return compactLlmToolPayload(toolName, wrapCatalogDescriptions(visible));
 }
 
+/** Finds dishes in a search result, a menu or a cart. */
+function dishIds(data: McpEnvelope["data"]): string[] | undefined {
+  const { restaurants, items, cart, dishes } = (data ?? {}) as {
+    restaurants?: { matching_dishes?: { id: string }[] }[];
+    items?: { id?: string; dish_id?: string }[];
+    cart?: { items?: { dish_id: string }[] };
+    dishes?: { id: string }[];
+  };
+  const ids = [
+    ...(restaurants ?? []).flatMap((r) => (r.matching_dishes ?? []).map((d) => d.id)),
+    ...(items ?? []).map((i) => i.dish_id ?? i.id),
+    ...(cart?.items ?? []).map((i) => i.dish_id),
+    ...(dishes ?? []).map((d) => d.id),
+  ].filter((id): id is string => !!id);
+  return ids.length ? ids : undefined;
+}
+
+/** Notes a step our own code did without a tool. */
+export function noteStep(turn: Turn, name: string, data: Record<string, unknown>): void {
+  addTrace(turn, nextCallId(turn, name), name, {}, { ok: true, data } as McpEnvelope, 0);
+}
+
 function addTrace(
   turn: Turn,
   id: string,
@@ -203,6 +228,7 @@ function addTrace(
     error_code: envelope.error?.code,
     error_message: envelope.error?.message,
     note,
+    dish_ids: dishIds(envelope.data),
   };
   turn.traces.push(entry);
   turn.onToolTrace?.(entry);
@@ -213,16 +239,18 @@ function addTrace(
 export function describeCommitted({ toolName, data }: NonNullable<Turn["committed"]>): string {
   const orderId = String(data.order_id ?? "");
   if (toolName === "cancel_order") {
-    return `Order ${orderId} has been cancelled. Refund amount: ₹${data.refund_amount_inr ?? ""}.`;
+    return `Order ${orderId} has been cancelled. Refund amount: ${rupees(Number(data.refund_amount_inr ?? 0))}.`;
   }
   const status = String(data.status ?? "PLACED");
   const restaurantName = String(data.restaurant_name ?? "the restaurant");
-  const total = (data.pricing as Record<string, unknown> | undefined)?.grand_total_inr ?? "";
-  return `Order placed! Order ID: ${orderId} (${status}) from ${restaurantName}. Total: ₹${total}. Estimated delivery: ${data.eta_minutes ?? ""} mins.`;
+  const total = (data.pricing as Record<string, unknown> | undefined)?.grand_total_inr ?? 0;
+  return `Order placed! Order ID: ${orderId} (${status}) from ${restaurantName}. Total: ${rupees(Number(total))}. Estimated delivery: ${data.eta_minutes ?? ""} mins.`;
 }
 
 /** Send text to the user and end the turn. */
 export function finish(turn: Turn, text: string, checkout?: CheckoutPrompt): AgentRunResult {
+  // Sent before the text, so the page can draw the bill straight away.
+  if (checkout) turn.dataStream?.writeData({ type: "checkout", checkout: JSON.parse(JSON.stringify(checkout)) });
   turn.dataStream?.write(formatDataStreamPart("text", text));
   return turnResult(turn, text, checkout);
 }

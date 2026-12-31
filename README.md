@@ -197,6 +197,8 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 
 [ARCHITECTURE.md](./ARCHITECTURE.md) has the diagrams, the data model, the checkout flow and the trade-offs.
 
+> **How I built this:** the idea, the design choices and the rules are mine, and I used agentic AI tools to help me build it.
+
 ## Eval results
 
 Full run on 27 December 2026: the 40 sample intents plus 12 extra multi-turn and attack cases. They ran one at a time against a local production build with Gemini 3.5 Flash Lite, and never fell back to another model.

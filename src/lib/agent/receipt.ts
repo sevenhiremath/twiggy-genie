@@ -8,6 +8,15 @@ export function receipt(preview: PreviewOrderData) {
     totalPaise: Math.round(price.grand_total_inr * 100),
     step: 1,
     highValue: preview.requires_extra_reconfirmation,
+    bill: {
+      place: preview.restaurant_name,
+      items: preview.items.map((i) => ({ name: i.name, quantity: i.quantity, total: i.line_total_inr })),
+      food: price.item_total_inr,
+      delivery: price.delivery_fee_inr,
+      tax: price.taxes_inr,
+      total: price.grand_total_inr,
+      address: preview.delivery_address,
+    },
   };
   const summary = [
     preview.restaurant_name,

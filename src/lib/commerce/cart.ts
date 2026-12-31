@@ -1,3 +1,4 @@
+import { rupees } from "@/lib/food/pick";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { getDb, withDbReadRetry, withUserCartTx, type DbClient, type LockedCartRow } from "@/db";
 import { cartItems, carts, dishes, orderConfirmations, orders, restaurants } from "@/db/schema";
@@ -501,7 +502,7 @@ function checkBudget(authUser: AuthUser, totalPaise: number) {
   if (authUser.chatBudgetPaise !== undefined &&
       totalPaise > authUser.chatBudgetPaise) {
     // This runs inside the transaction, so even a restaurant swap is rolled back.
-    throw new DomainError("BUDGET_EXCEEDED", `That would bring the total to ₹${paiseToInr(totalPaise)} with delivery and GST, over your ₹${paiseToInr(authUser.chatBudgetPaise)} budget. Your cart is unchanged. To raise it, reply with a new budget, like "budget ₹${Math.ceil(totalPaise / 10_000) * 100}".`);
+    throw new DomainError("BUDGET_EXCEEDED", `That would bring the total to ${rupees(paiseToInr(totalPaise))} with delivery and GST, over your ${rupees(paiseToInr(authUser.chatBudgetPaise))} budget. Your cart is unchanged. To raise it, reply with a new budget, like "budget ₹${Math.ceil(totalPaise / 10_000) * 100}".`);
   }
   const warnings: string[] = [];
   if (!withinBudget && budgetInr !== null) {

@@ -15,11 +15,10 @@ export const STEPS = [
   { status: "DELIVERED", name: "Delivered", words: "Time to eat" },
 ] as const;
 
-export function TrackOrder({ start }: { start: TrackOrderData }) {
+/** An order that keeps itself up to date. */
+export function useLiveOrder(start: TrackOrderData) {
   const [order, setOrder] = useState(start);
   const [lost, setLost] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
   const over = order.status === "DELIVERED" || order.status === "CANCELLED";
 
   // The server sends a new line whenever the order moves. The browser reconnects by itself.
@@ -34,6 +33,13 @@ export function TrackOrder({ start }: { start: TrackOrderData }) {
     };
     return () => live.close();
   }, [start.order_id, over]);
+  return { order, setOrder, lost, over };
+}
+
+export function TrackOrder({ start }: { start: TrackOrderData }) {
+  const { order, setOrder, lost, over } = useLiveOrder(start);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
 
   const cancel = async () => {
     setBusy(true); setNote("");

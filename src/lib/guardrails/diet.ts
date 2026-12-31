@@ -5,6 +5,12 @@ export interface DietCheckDish {
   jainFriendly: boolean;
 }
 
+const STRICTEST_FIRST: DietType[] = ["jain", "veg", "eggetarian", "nonveg"];
+
+/** The tighter of two diets. Asking for "veg" never loosens a Jain diet. */
+export const stricterDiet = (a: DietType, b?: DietType): DietType =>
+  STRICTEST_FIRST.find((d) => d === a || d === b) ?? a;
+
 /**
  * Strict diet hierarchy: jain ⊂ veg ⊂ eggetarian ⊂ nonveg.
  */

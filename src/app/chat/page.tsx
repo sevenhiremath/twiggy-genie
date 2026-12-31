@@ -1,17 +1,18 @@
 import { desc, eq } from "drizzle-orm";
+import type { Metadata } from "next";
 import { getDb, withDbReadRetry } from "@/db";
 import { chatMessages, chatSessions } from "@/db/schema";
 import { AuthForm } from "@/components/AuthForm";
-import { GenieWorkspace } from "@/components/GenieWorkspace";
+import { Chat } from "@/components/food/Chat";
+import { Shell } from "@/components/food/Shell";
 import type { InitialChatMessage, LanguageMode } from "@/components/types";
-import { getIstMealSlot } from "@/lib/agent/context";
 import { getCookieAuthUser, serializeUser } from "@/lib/auth/session";
-import { viewCart } from "@/lib/commerce/cart";
 import { getUserPreferenceMemory } from "@/lib/commerce/memory";
-import { listOrders } from "@/lib/commerce/orders";
+import { listFood } from "@/lib/food/list";
 import type { ToolTraceEntry } from "@/lib/agent/turn";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Chat | Twiggy Genie" };
 
 export default async function ChatPage() {
   const user = await getCookieAuthUser();
@@ -24,9 +25,8 @@ export default async function ChatPage() {
     );
   }
 
-  const [initialCart, initialOrders, memory, recentSessions] = await Promise.all([
-    viewCart(user),
-    listOrders(user),
+  const [foods, memory, recentSessions] = await Promise.all([
+    listFood(user),
     getUserPreferenceMemory(user.id),
     user.isEval ? [] : withDbReadRetry(() =>
       getDb()
@@ -71,20 +71,17 @@ export default async function ChatPage() {
       }));
   }
 
-  const mealSlot = getIstMealSlot();
-
   return (
-    <GenieWorkspace
-      user={serializeUser(user)}
-      initialCart={initialCart}
-      initialOrders={initialOrders}
-      memory={memory}
-      initialSessionId={latestSession?.id ?? null}
-      initialLanguageMode={initialLanguageMode}
-      initialOrderLimits={latestSession?.orderLimits ?? null}
-      initialMessages={initialMessages}
-      mealSlotLabel={mealSlot.label}
-      mealSlotHint={mealSlot.hint}
-    />
+    <Shell city={user.city} signedIn>
+      <Chat
+        user={serializeUser(user)}
+        foods={foods}
+        usual={memory.usual}
+        sessionId={latestSession?.id ?? null}
+        language={initialLanguageMode}
+        limits={latestSession?.orderLimits ?? null}
+        before={initialMessages}
+      />
+    </Shell>
   );
 }

@@ -13,17 +13,4 @@ export interface InitialChatMessage {
   created_at: string;
 }
 
-export interface GenieWorkspaceProps {
-  user: SerializedUserProfile;
-  initialCart: ViewCartData;
-  initialOrders: TrackOrderData[];
-  memory: PreferenceMemory;
-  initialSessionId: string | null;
-  initialLanguageMode: LanguageMode;
-  initialOrderLimits: import("@/db/schema").OrderLimits | null;
-  initialMessages: InitialChatMessage[];
-  mealSlotLabel: string;
-  mealSlotHint: string;
-}
-
 export type { SerializedUserProfile, ToolTraceEntry, LanguageMode, PreferenceMemory, TrackOrderData, ViewCartData };

@@ -28,6 +28,11 @@ const ChatRequestSchema = z.object({
   request_id: z.string().uuid().optional(),
   reply_to: z.string().uuid().nullable().optional(),
   messages: z.array(IncomingMessageSchema).max(40).optional(),
+  add: z.object({
+    dish_id: z.string().min(1).max(32),
+    restaurant_id: z.string().min(1).max(32),
+    replace_cart: z.boolean().optional(),
+  }).optional(),
 });
 
 function extractLatestUserMessage(data: z.infer<typeof ChatRequestSchema>): string {
@@ -214,7 +219,8 @@ export async function POST(req: Request) {
       sessionId = created.id;
     }
 
-    const limits = orderLimits(savedLimits, latestUserMessage);
+    // A tapped dish is not a request. "Add Veg Biryani" must not switch the chat to veg only.
+    const limits = parsed.data.add ? savedLimits ?? {} : orderLimits(savedLimits, latestUserMessage);
     const activeSessionId = sessionId;
     const currentTurnStartedAt = new Date();
 
@@ -271,6 +277,7 @@ export async function POST(req: Request) {
           sessionId: activeSessionId,
           historyMessages,
           latestUserMessage,
+          add: parsed.data.add,
           languageMode,
           currentTurnStartedAt,
           dataStream,
@@ -294,7 +301,7 @@ export async function POST(req: Request) {
         dataStream.writeData({
           type: "meta",
           answer_id: answer.id,
-          checkout: agentResult.checkout ? { ...agentResult.checkout } : null,
+          checkout: agentResult.checkout ? JSON.parse(JSON.stringify(agentResult.checkout)) : null,
           order_limits: nextLimits ? JSON.parse(JSON.stringify(nextLimits)) : null,
           session_id: activeSessionId,
           placed_order_id: agentResult.placedOrderId,
