@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 /** The black photo strip and the top bar, shared by every blue page. */
 export function Shell({ children, city, signedIn, home = false, login = "/login" }: { children: ReactNode; city: string; signedIn: boolean; home?: boolean; login?: string | null }) {
   return (
-    <div className="food">
+    <div className={home ? "food home" : "food"}>
       <div className="strip">
         {/* Fades in on the first screen only, so it doesn't replay on every page. */}
         <p className={home ? "late" : undefined}>
