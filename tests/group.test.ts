@@ -76,6 +76,18 @@ describe("group orders", () => {
     await expect(addGuestItem(token, { ...asha, diet: "jain", dish_id: notJain.id })).rejects.toMatchObject({ code: "DIET_VIOLATION" });
   });
 
+  it("hides and refuses food a friend is allergic to", async () => {
+    const user = await host("nonveg");
+    await start(user);
+    const { token } = await createGroupLink(user);
+    const all = (await viewGroup(token, { diet: "nonveg", allergens: [] })).menu;
+    const dish = all.find((d) => d.allergens.length > 0)!;
+    const allergy = dish.allergens[0];
+    const safe = (await viewGroup(token, { diet: "nonveg", allergens: [allergy] })).menu;
+    expect(safe.map((d) => d.id)).toEqual(all.filter((d) => !d.allergens.includes(allergy)).map((d) => d.id));
+    await expect(addGuestItem(token, { ...asha, allergens: [allergy], dish_id: dish.id })).rejects.toMatchObject({ code: "ALLERGEN_CONFLICT" });
+  });
+
   it("uses the stricter diet, whoever has it", () => {
     const strict = ["jain", "veg", "eggetarian", "nonveg"] as const;
     for (const [i, a] of strict.entries()) for (const [j, b] of strict.entries()) {
