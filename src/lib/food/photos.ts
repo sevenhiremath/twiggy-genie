@@ -44,12 +44,12 @@ export const PHOTOS: Record<string, Photo> = {
     "page": "https://commons.wikimedia.org/wiki/File:Bikaner_chole_bhature.jpg"
   },
   "Gulab Jamun": {
-    "img": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/Golu_molus.jpg/1280px-Golu_molus.jpg",
-    "shape": 1.778,
-    "by": "Jagruti Shavick",
+    "img": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/GulaabJamun.JPG/1280px-GulaabJamun.JPG",
+    "shape": 1.51,
+    "by": "Prakrutim",
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-    "page": "https://commons.wikimedia.org/wiki/File:Golu_molus.jpg"
+    "page": "https://commons.wikimedia.org/wiki/File:GulaabJamun.JPG"
   },
   "Aloo Paratha": {
     "img": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Aloo_Parantha_Makkhan_Maar_Ke.JPG/1280px-Aloo_Parantha_Makkhan_Maar_Ke.JPG",
