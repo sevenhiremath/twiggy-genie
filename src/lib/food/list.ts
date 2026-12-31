@@ -7,14 +7,12 @@ import { getAllergenConflicts } from "@/lib/guardrails/allergens";
 import { isDietAllowed } from "@/lib/guardrails/diet";
 import { computeDistanceKm, computeSingleDishEta, computeTravelMinutes } from "@/lib/guardrails/eta";
 import { computeSingleDishEstimatedTotalPaise, deliveryFeePaiseForDistance, paiseToInr } from "@/lib/guardrails/pricing";
-import type { Food } from "./pick";
+import { baseName, type Food } from "./pick";
 
 export type Eater = Pick<AuthUser, "city" | "lat" | "lng" | "diet" | "allergens">;
 
 /** Someone who hasn't signed in: central Bengaluru, eats anything. */
 export const GUEST: Eater = { city: "Bengaluru", ...CITY_CENTROIDS.Bengaluru, diet: "nonveg", allergens: [] };
-
-export const baseName = (name: string) => name.replace(/ \((Combo|Large|Regular|Special)\)$/, "");
 
 /** Every dish this person can order right now, best rated place first. */
 export async function listFood(eater: Eater): Promise<Food[]> {

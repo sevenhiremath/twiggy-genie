@@ -26,6 +26,12 @@ export interface Food {
   allergens: string[];
 }
 
+export const baseName = (name: string) => name.replace(/ \((Combo|Large|Regular|Special)\)$/, "");
+export const KIND: Record<VegType, string> = { veg: "Veg", egg: "Has egg", nonveg: "Not veg" };
+/** ₹230 or ₹259.50, never ₹259.5. */
+export const rupees = (n: number) =>
+  `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+
 export type FoodType = "snack" | "meal" | "sweet";
 export type Heat = "mild" | "medium" | "spicy";
 
@@ -102,7 +108,7 @@ export function why(f: Food, wants: Wants): string {
   }
   if (wants.maxToPay) {
     if (f.toPay <= wants.maxToPay) good.push(`it's under ₹${wants.maxToPay} with delivery and tax`);
-    else bad.push(`it comes to ₹${f.toPay} with delivery and tax`);
+    else bad.push(`it comes to ${rupees(f.toPay)} with delivery and tax`);
   }
   if (wants.maxMinutes) (f.minutes <= wants.maxMinutes ? good : bad).push(`it takes ${f.minutes} minutes`);
   for (const a of wants.allergens ?? []) good.push(`the menu lists no ${a.replace("_", " ")}`);

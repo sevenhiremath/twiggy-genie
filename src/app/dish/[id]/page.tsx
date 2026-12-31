@@ -4,6 +4,7 @@ import { OrderButton } from "@/components/food/OrderButton";
 import { Shell } from "@/components/food/Shell";
 import { getCookieAuthUser } from "@/lib/auth/session";
 import { GUEST, listFood } from "@/lib/food/list";
+import { KIND } from "@/lib/food/pick";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,11 @@ export default async function DishPage({ params }: { params: Promise<{ id: strin
       </main>
     </Shell>
   );
-  const kind = { veg: "Veg", egg: "Has egg", nonveg: "Not veg" }[food.vegType];
   const allergens = food.allergens.length ? `The menu lists ${food.allergens.join(", ").replaceAll("_", " ")}.` : "No allergens listed on the menu.";
   return (
     <Shell city={(user ?? GUEST).city} signedIn={!!user}>
       <main className="main">
-        <OneDish food={food} text={`${kind}. Spice ${food.spice} out of 5. ${allergens}`}>
+        <OneDish food={food} text={`${KIND[food.vegType]}. Spice ${food.spice} out of 5. ${allergens}`}>
           <OrderButton dish={food} />
           <Link className="btn second" href="/">Back</Link>
         </OneDish>

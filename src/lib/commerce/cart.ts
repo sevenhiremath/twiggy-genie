@@ -73,7 +73,8 @@ export async function loadCartState(
     })
     .from(cartItems)
     .innerJoin(dishes, eq(cartItems.dishId, dishes.id))
-    .where(eq(cartItems.userId, authUser.id));
+    .where(eq(cartItems.userId, authUser.id))
+    .orderBy(cartItems.dishId); // keeps dishes in place when a count changes
 
   const activeConfRows = await dbClient
     .select({ id: orderConfirmations.id })

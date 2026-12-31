@@ -27,7 +27,7 @@ describe("picking one dish", () => {
     const close = [food("p", "Poha", { price: 140, toPay: 165, rating: 5 }), food("q", "Upma", { price: 120, toPay: 144, rating: 3 })];
     expect(choose(close, { maxToPay: 150 })?.id).toBe("q");
     const over = choose(MENU, { type: "sweet", maxToPay: 210, allergens: ["peanut"] })!;
-    expect(why(over, { type: "sweet", maxToPay: 210 })).toContain("it comes to ₹222.6 with delivery and tax");
+    expect(why(over, { type: "sweet", maxToPay: 210 })).toContain("it comes to ₹222.60 with delivery and tax");
   });
 
   it("shows a different dish each time, then starts over", () => {

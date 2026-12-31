@@ -13,5 +13,5 @@ export default async function Cart() {
   const user = await getCookieAuthUser();
   if (!user) redirect("/login");
   const [cart, orders] = await Promise.all([viewCart(user), listOrders(user)]);
-  return <Shell city={user.city} signedIn><CartPage cart={cart} initialOrders={orders} /></Shell>;
+  return <Shell city={user.city} signedIn><CartPage start={cart} address={user.address} orders={orders} /></Shell>;
 }
