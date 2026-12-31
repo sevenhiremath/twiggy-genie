@@ -1,6 +1,6 @@
 import type { DietType, VegType } from "@/db/schema";
 import { orderLimits, wantsSpicy } from "@/lib/agent/limits";
-import { normalizeAllergens } from "@/lib/constants";
+import { GST_RATE, normalizeAllergens } from "@/lib/constants";
 import { getAllergenConflicts } from "@/lib/guardrails/allergens";
 import { isDietAllowed, stricterDiet } from "@/lib/guardrails/diet";
 
@@ -18,6 +18,7 @@ export interface Food {
   km: number;
   minutes: number;
   price: number;
+  delivery: number;
   /** One of this dish with delivery and tax. */
   toPay: number;
   vegType: VegType;
@@ -31,6 +32,24 @@ export const KIND: Record<VegType, string> = { veg: "Veg", egg: "Has egg", nonve
 /** ₹230 or ₹259.50, never ₹259.5. */
 export const rupees = (n: number) =>
   `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+
+/** The bill for this much food from one place. Counted in paise, like the cart does. */
+export function billFor(food: number, delivery: number) {
+  const paise = Math.round(food * 100);
+  const tax = Math.round(paise * GST_RATE);
+  return { tax: tax / 100, total: (paise + tax + Math.round(delivery * 100)) / 100 };
+}
+
+/** The cheapest of each other dish at the same place. */
+export function moreFrom(food: Food, foods: Food[]): Food[] {
+  const cheapest = new Map<string, Food>();
+  for (const f of foods) {
+    if (f.restaurantId !== food.restaurantId || f.base === food.base) continue;
+    const best = cheapest.get(f.base);
+    if (!best || f.price < best.price) cheapest.set(f.base, f);
+  }
+  return [...cheapest.values()].sort((a, b) => a.price - b.price || a.id.localeCompare(b.id));
+}
 
 export type FoodType = "snack" | "meal" | "sweet";
 export type Heat = "mild" | "medium" | "spicy";

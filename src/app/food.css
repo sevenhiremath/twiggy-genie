@@ -42,7 +42,7 @@
 .food .none{padding:30px 0;font-size:21px;font-weight:650}
 .food .plain{margin-top:44px}
 .food .plain h2{font-size:24px;font-weight:800}
-.food .plain ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 32px}
+.food .plain ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:4px 32px}
 .food .plain a{display:block;border-top:2px solid #ffffff40;padding:2px 0 14px}
 .food .foot{padding-top:44px;font-size:15px}
 /* one dish, big */
@@ -61,6 +61,24 @@
 .food .btn:disabled{opacity:.65;cursor:default}
 .food .link{padding:10px 0;font-weight:650;cursor:pointer}
 .food .tell{font-weight:650;margin-top:14px;flex-basis:100%}
+/* the dish page */
+.food .dish{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:56px}
+.food .dish.nopic{grid-template-columns:minmax(0,640px);justify-content:center;justify-items:stretch;text-align:left}
+.food .dish h1{font-size:clamp(38px,4.8vw,70px)}
+.food .by{display:inline-block;font-size:15px;padding:11px 0;margin-top:2px;text-decoration:underline;text-underline-offset:4px}
+.food .dish .from{font-size:20px;font-weight:700;margin-top:10px}
+.food .line{font-size:20px;font-weight:700;margin-top:14px}
+.food .line-2{margin-top:14px;font-size:18px}
+.food .dish .bill{margin-top:20px;font-size:18px}
+.food .dish .do{margin-top:24px}
+.food .dish .do .btn{flex:1 1 auto}
+.food .dish .count{margin:0;height:64px}
+.food .dish .count button{width:54px;height:60px}
+.food .count button[aria-disabled=true]{opacity:.45;background:none!important;color:inherit!important;cursor:default}
+.food .also{margin-top:64px}
+.food .also h2{font-size:28px;margin-bottom:18px}
+.food .also .card{flex:var(--s) 1 0}
+.food .also .plain{margin-top:28px}
 /* the AI's questions */
 .food .center{text-align:center}
 .food .sub{text-align:center;font-size:20px;margin-top:12px}
@@ -183,7 +201,9 @@
 .food .filters output{margin:0;text-align:center}
 .food .card{width:100%}
 .food .main{padding-top:20px}.food .answers{gap:10px;margin-top:22px}.food .answers button{font-size:17px;border-radius:18px}.food .answers img{aspect-ratio:1}.food .answers span{padding:12px 6px 14px}
-.food .one{grid-template-columns:minmax(0,1fr);gap:18px}.food .do>.btn{flex:1 1 100%}
+.food .one,.food .dish.nopic{grid-template-columns:minmax(0,1fr);gap:18px}.food .do>.btn{flex:1 1 100%}
+.food .dish .do{gap:10px}.food .dish .count~.btn{flex:1 1 auto;padding:8px 14px;font-size:19px}.food .dish .count button{width:44px}
+.food .also{margin-top:48px}.food .also .row{gap:22px 12px}.food .also .card{flex:0 0 calc(50% - 6px)}.food .also .card img{aspect-ratio:1.33}.food .also .card .name{flex-direction:column;gap:2px;font-size:19px}.food .also .card .facts{font-size:15px}
 .food .say{gap:8px}.food .say input{padding:0 20px;font-size:17px}.food .say .btn{padding:8px 22px}
 .food .dishes{gap:18px 12px}.food .dishes:not(.n1) article{flex:1 1 40%}.food .dishes:not(.n1) img{aspect-ratio:1.33}.food .dishes:not(.n1) .name{flex-direction:column;gap:2px;font-size:19px}.food .dishes .facts{font-size:15px}.food .dishes .btn{width:100%;padding:8px 10px;font-size:17px}
 /* on a phone, Speak turns into Send once you type */

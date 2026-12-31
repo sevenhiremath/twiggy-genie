@@ -37,6 +37,7 @@ export async function listFood(eater: Eater): Promise<Food[]> {
     .map(({ dish, place }) => {
       const km = computeDistanceKm(place.lat, place.lng, eater.lat, eater.lng);
       const base = baseName(dish.name);
+      const fee = deliveryFeePaiseForDistance(km);
       const also = [...menus.get(place.id)!].filter(([n]) => n !== base).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n]) => n);
       return {
         id: dish.id,
@@ -50,7 +51,8 @@ export async function listFood(eater: Eater): Promise<Food[]> {
         km: Number(km.toFixed(1)),
         minutes: computeSingleDishEta(dish.prepMinutes, computeTravelMinutes(km)),
         price: paiseToInr(dish.pricePaise),
-        toPay: paiseToInr(computeSingleDishEstimatedTotalPaise(dish.pricePaise, deliveryFeePaiseForDistance(km))),
+        delivery: paiseToInr(fee),
+        toPay: paiseToInr(computeSingleDishEstimatedTotalPaise(dish.pricePaise, fee)),
         vegType: dish.vegType,
         jain: dish.jainFriendly,
         spice: dish.spiceLevel,
@@ -58,4 +60,23 @@ export async function listFood(eater: Eater): Promise<Food[]> {
       };
     })
     .sort((a, b) => b.rating - a.rating || Number(a.name !== a.base) - Number(b.name !== b.base) || a.id.localeCompare(b.id));
+}
+
+/** Why a dish isn't in someone's list, and whether changing their profile would help. */
+export async function whyNot(eater: Eater, id: string): Promise<{ why: string; fixable: boolean }> {
+  const [row] = await withDbReadRetry(() =>
+    getDb().select({ dish: dishes, place: restaurants }).from(dishes)
+      .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id)).where(eq(dishes.id, id)).limit(1)
+  );
+  if (!row) return { why: "We can't find this dish. The link may be wrong.", fixable: false };
+  const { dish, place } = row;
+  const allergies = getAllergenConflicts(eater.allergens, dish).map((a) => a.replaceAll("_", " "));
+  if (place.city !== eater.city) return { why: `${dish.name} from ${place.name} is in ${place.city}, and you're in ${eater.city}.`, fixable: true };
+  if (allergies.length) return { why: `${dish.name} has ${allergies.join(" and ")}, and your profile says you're allergic.`, fixable: true };
+  if (!isDietAllowed(eater.diet, dish)) {
+    const diet = { jain: "Jain", veg: "veg", eggetarian: "veg or egg", nonveg: "" }[eater.diet];
+    return { why: `${dish.name} isn't ${diet}, and your account is ${diet} only.`, fixable: true };
+  }
+  if (!place.isOpen) return { why: `${place.name} is closed right now.`, fixable: false };
+  return { why: `${place.name} is out of ${dish.name} right now.`, fixable: false };
 }

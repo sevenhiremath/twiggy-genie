@@ -3,12 +3,12 @@ import { choose, limitsIn, merge, search, understand, why, type Food } from "@/l
 
 const food = (id: string, base: string, more: Partial<Food> = {}): Food => ({
   id, base, name: base, restaurantId: "R1", place: "Test Place", serves: "North Indian", also: [], rating: 4,
-  km: 2, minutes: 25, price: 200, toPay: 222.6, vegType: "veg", jain: false, spice: 1, allergens: [], ...more,
+  km: 2, minutes: 25, price: 200, delivery: 12, toPay: 222.6, vegType: "veg", jain: false, spice: 1, allergens: [], ...more,
 });
 const MENU = [
   food("a", "Butter Chicken", { vegType: "nonveg", rating: 4.9, allergens: ["dairy"] }),
   food("b", "Dal Makhani", { rating: 4.5, allergens: ["dairy"] }),
-  food("c", "Bhel Puri", { serves: "Street Food", toPay: 110, spice: 4 }),
+  food("c", "Bhel Puri", { serves: "Street Food", delivery: 12, toPay: 110, spice: 4 }),
   food("d", "Gulab Jamun", { serves: "Desserts", rating: 4.8 }),
   food("e", "Peanut Chikki", { serves: "Desserts", rating: 5, allergens: ["peanut"] }),
 ];
