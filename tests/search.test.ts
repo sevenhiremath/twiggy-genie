@@ -71,6 +71,7 @@ describe("asking the AI", () => {
     ai.generateObject.mockResolvedValue({ object: { ...blank, dishes: ["Lemon Rice", "Moon Cheese"], missing: "biryani" } });
     expect(await searchAi("biryani", MENU)).toEqual({ dishes: ["Lemon Rice"], wants: {}, missing: "biryani", sort: undefined });
     expect(ai.generateObject.mock.calls[0][0].system).toContain("South Indian: Idli Sambar, Lemon Rice");
+    expect(ai.generateObject.mock.calls[0][0].system).toContain("Spicy: Pani Puri\n");
   });
 
   it("tries the next AI, then gives up without an error", async () => {
