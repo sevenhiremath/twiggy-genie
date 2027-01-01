@@ -14,7 +14,7 @@ The food photos are from Wikimedia Commons. Everyone who took one is credited on
 | --- | --- |
 | AI tasks done right, on 27 December 2026 | 47 of 52, including 36 of the 40 sample intents |
 | Diet, allergy or budget rules broken in that run | 0 |
-| Automated tests, on 1 January 2027 | 136 pass |
+| Automated tests, on 1 January 2027 | 138 pass |
 
 The AI tasks haven't been rerun since the January redesign. The misses and the slow replies are in [Eval results](#eval-results).
 

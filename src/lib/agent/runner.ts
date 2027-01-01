@@ -108,8 +108,8 @@ export async function runGenieAgent(params: RunGenieAgentParams): Promise<AgentR
     try {
       await askModel(turn, providers, systemPrompt, historyMessages, tools);
     } catch (err) {
-      // The AI is down. If it hasn't said or done anything yet, plain rules can still help.
-      if (turn.text || turn.callCount || turn.signal?.aborted) throw err;
+      // The AI is down. If it has only looked at the menu so far, plain rules can still help.
+      if (turn.text || turn.cartChanged || turn.writeInFlight || turn.uncertainWrite || turn.preview || turn.committed || turn.signal?.aborted) throw err;
       console.error("[chat] AI failed:", err instanceof Error ? err.name : "unknown");
       return await matchWords(turn);
     }

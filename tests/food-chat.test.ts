@@ -128,6 +128,33 @@ local("when the AI is down it still matches words", async () => {
   expect(reply.assistantText).toContain("so I matched your words");
 });
 
+/** An AI that calls one tool and then breaks. */
+const breaksAfter = (toolName: string, args: object) => {
+  let call = 0;
+  const model = new MockLanguageModelV1({ doStream: async () => {
+    if (call++) throw new Error("down");
+    return { rawCall: { rawPrompt: null, rawSettings: {} }, stream: simulateReadableStream<LanguageModelV1StreamPart>({ chunks: [
+      { type: "tool-call", toolCallType: "function", toolCallId: "t1", toolName, args: JSON.stringify(args) },
+      { type: "finish", finishReason: "tool-calls", usage: { promptTokens: 1, completionTokens: 1 } }] }) };
+  } });
+  return { providersOverride: [{ provider: "gemini", modelId: "mock", model } as ProviderTarget] };
+};
+
+local("when the AI breaks after only searching, it still matches words", async () => {
+  const { user } = await person();
+  const reply = await ask(user, "something sweet", breaksAfter("search_restaurants", { query: "sweet" }));
+  expect(reply.assistantText).toContain("so I matched your words");
+  expect(reply.didMutateCart).toBe(false);
+});
+
+local("when the AI breaks after changing the cart, it shows the bill and never guesses", async () => {
+  const { user } = await person();
+  const f = (await listFood(user))[0];
+  const reply = await ask(user, `order ${f.name}`, breaksAfter("add_to_cart", { dish_id: f.id, restaurant_id: f.restaurantId, quantity: 1 }));
+  expect(reply.assistantText).not.toContain("matched your words");
+  expect(reply.checkout?.bill?.total).toBe(f.toPay);
+});
+
 local("a real AI search passes on the dishes it found", async () => {
   const { user } = await person();
   let call = 0;

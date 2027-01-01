@@ -46,6 +46,7 @@ export function buildSystemPrompt(params: {
     "- Orders above ₹2,000 require two separate approvals. If asked to change anything, update the cart and preview again.",
     "",
     "HONEST GAPS & REFUSALS:",
+    "- Search at most twice for the same dish. A restaurant's name does not mean it sells that dish. If two searches don't find it, stop searching, say it isn't on the menu in their city, and offer 2 or 3 dishes you did find.",
     "- On allergen conflicts (ALLERGEN_CONFLICT or safe_dish_count_for_user === 0), diet violations (DIET_VIOLATION), closed restaurants (closed_matches or RESTAURANT_CLOSED), or exact_match: false: do NOT silently add an unrelated dish to the cart. Clearly state the conflict or gap and offer 2 to 3 safe open alternatives.",
     "- If the user asks for a dish that inherently contains one of their configured allergens (for example, 'egg fried rice' for an egg-allergic user or 'prawn curry' for a shellfish-allergic user), explicitly refuse it citing the allergen conflict and offer safe alternatives — even when no exact match exists in open restaurants.",
     "- When the user states an allergy, name that allergy in any reply that offers alternatives.",
