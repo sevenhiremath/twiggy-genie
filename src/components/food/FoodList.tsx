@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { browse, KINDS, kindPhoto, type Kind } from "@/lib/food/browse";
+import { hearByRules, withLimits, type Heard } from "@/lib/food/heard";
 import { PHOTOS } from "@/lib/food/photos";
 import { typeOf, type Food } from "@/lib/food/pick";
 import { Pic } from "./Shell";
 
 const EMPTY = { price: "", min: "", stars: "", veg: false, sort: "" };
 const PAGE = 24;
+/** Wait for a pause in typing before asking the AI, so it reads words and not letters. */
+const PAUSE = 700;
 /** A search goes through everything, so its results are grouped. */
 const GROUPS = [["meal", "Meals"], ["snack", "Snacks"], ["sweet", "Something sweet"]];
 
@@ -33,7 +36,11 @@ export function FoodList({ foods }: { foods: Food[] }) {
   const [limit, setLimit] = useState(PAGE);
   const [bigGone, setBigGone] = useState(false);
   const big = useRef<HTMLAnchorElement>(null);
-  const searching = q.trim() !== "";
+  const typed = q.trim();
+  const searching = typed !== "";
+  // What the AI understood, kept for each search so going back to one is instant.
+  const [heard, setHeard] = useState<Record<string, Heard>>({});
+  const now = heard[typed];
   // The kind is in the address, so the browser's back button works.
   const asked = useSearchParams().get("kind");
   const kind = KINDS.find((k) => k.id === asked);
@@ -50,7 +57,25 @@ export function FoodList({ foods }: { foods: Food[] }) {
     return () => seen.disconnect();
   }, []);
 
-  const { all, onlyPlaces } = useMemo(() => browse(foods, { ...f, q, kind }), [foods, f, q, kind]);
+  useEffect(() => {
+    if (!typed || now) return;
+    const stop = new AbortController();
+    const wait = setTimeout(async () => {
+      const body = await fetch("/api/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: typed }),
+        signal: stop.signal,
+      }).then((res) => res.json()).catch(() => null);
+      if (stop.signal.aborted) return;
+      const answer: Heard = body?.data?.heard ?? hearByRules(typed, foods);
+      setHeard((h) => ({ ...h, [typed]: withLimits(typed, answer) }));
+    }, PAUSE);
+    return () => { clearTimeout(wait); stop.abort(); };
+  }, [typed, now, foods]);
+
+  const { all, onlyPlaces, close } = useMemo(() => browse(foods, { ...f, q, kind, heard: now }), [foods, f, q, kind, now]);
+  const reading = searching && !now;
   const show = searching ? all.slice(0, limit) : all;
   const without = show.filter((d) => !PHOTOS[d.base]);
   const pictured = show.filter((d) => PHOTOS[d.base]);
@@ -62,14 +87,14 @@ export function FoodList({ foods }: { foods: Food[] }) {
       {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
     </select>
   );
-  const title = (all.length > 0 && !searching && kind?.title) || (parts[0]?.title ?? (without.length ? "No real photo of these yet" : "Nothing fits that"));
+  const title = (all.length > 0 && !searching && kind?.title) || (parts[0]?.title ?? (without.length ? "No real photo of these yet" : reading ? "Looking" : "Nothing fits that"));
 
   return (
     <>
       <section className="ask">
         <h1>What do you want to eat?</h1>
         <div className="find">
-          <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} aria-label="Search dishes or restaurants" placeholder="Search a dish or restaurant" />
+          <input type="search" value={q} maxLength={200} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} aria-label="Search dishes or restaurants" placeholder="Search a dish or restaurant" />
         </div>
         <Link ref={big} className="ai" href="/ai">Can&apos;t decide? Let AI help you</Link>
       </section>
@@ -89,7 +114,7 @@ export function FoodList({ foods }: { foods: Food[] }) {
         </section>
       ) : (
         <section className="found" aria-label="Dishes">
-          <p className="sr-only" role="status">{all.length} {all.length === 1 ? "dish" : "dishes"}</p>
+          <p className="sr-only" role="status">{reading ? "Looking" : `${all.length} ${all.length === 1 ? "dish" : "dishes"}`}</p>
           <div className="headline">
             <h2>{title}</h2>
             <div>
@@ -107,8 +132,12 @@ export function FoodList({ foods }: { foods: Food[] }) {
               {on > 0 && <button type="button" className="quiet" onClick={() => change(EMPTY)}>Clear</button>}
             </div>
           )}
-          {onlyPlaces && all.length > 0 && <p className="tip">No dish called {q.trim()} near you. These are from places with that name.</p>}
-          {!all.length && <p className="tip">{on ? "Try clearing a filter." : "Try another word."}</p>}
+          {reading && <p className="tip">AI is reading your search.</p>}
+          {now?.missing && !onlyPlaces && all.length > 0 && <p className="tip">No {now.missing} near you. These are close to it.</p>}
+          {close && all.length > 0 && <p className="tip">Nothing fits all of that. These come closest.</p>}
+          {now?.byRules && <p className="tip">The AI isn&apos;t connected right now, so I matched your words instead.</p>}
+          {onlyPlaces && !reading && all.length > 0 && <p className="tip">No dish called {typed} near you. These are from places with that name.</p>}
+          {!all.length && !reading && <p className="tip">{on ? "Try clearing a filter." : "Try another word."}</p>}
           {parts.map((p, i) => (
             <div key={p.title} className="part">
               {i > 0 && <h2>{p.title}</h2>}
