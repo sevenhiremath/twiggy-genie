@@ -231,8 +231,8 @@ describe("Genie runner InMemoryTransport & 4 code-level gates", () => {
 
   it("enforces >₹2,000 two-step checkout without any model calls", async () => {
     const { user, sessionId } = await makeUser({ diet: "veg", city: "Pune", budget: null });
-    // 10 x ₹228 Kadai Paneer = ₹2,280 + delivery + GST > ₹2,000
-    await addToCart(user, { restaurant_id: "R041", dish_id: "D1003", quantity: 10 });
+    // 20 x ₹120 Kadai Paneer = ₹2,400 + delivery + GST > ₹2,000
+    await addToCart(user, { restaurant_id: "R041", dish_id: "D1004", quantity: 20 });
     const preview = await previewOrder(user);
     expect(preview.requires_extra_reconfirmation).toBe(true);
 
@@ -357,7 +357,7 @@ describe("Genie runner InMemoryTransport & 4 code-level gates", () => {
     const steps = { toolCall: { toolCallId: "add", toolName: "add_to_cart", args: add } };
     for (const last of [{ text: "" }, { throwOnCall: new Error("503 unavailable") }]) {
       const result = await runGenieAgent({
-        authUser: { ...user, defaultBudgetPaise: 30_000, chatBudgetPaise: 30_000 },
+        authUser: { ...user, defaultBudgetPaise: 10_000, chatBudgetPaise: 10_000 },
         sessionId, languageMode: "en", currentTurnStartedAt: new Date(),
         historyMessages: [{ role: "user", content: message }], latestUserMessage: message,
         providersOverride: [makeToolCallModel([steps, last])],

@@ -397,12 +397,12 @@ describe("Cart validate-before-clear, checkout 6-step precedence, simulator & ca
   it("enforces high-value > ₹2,000 reconfirmation gate in place_order", async () => {
     const user = await makeTestUser({ diet: "nonveg", city: "Bengaluru" });
     const menu = await getMenu(user, { restaurant_id: "R001", safe_only: true });
-    // Highest price dish in R001 is ₹343; qty 8 = ₹2,744 + GST + fee > ₹2,000.
+    // Highest price dish in R001 is ₹120; qty 20 = ₹2,400 + GST + fee > ₹2,000.
     const priceyDish = [...menu.items].sort((a, b) => b.price_inr - a.price_inr)[0]!;
     await addToCart(user, {
       restaurant_id: "R001",
       dish_id: priceyDish.id,
-      quantity: 8,
+      quantity: 20,
     });
     const preview = await previewOrder(user, {});
     expect(preview.requires_extra_reconfirmation).toBe(true);

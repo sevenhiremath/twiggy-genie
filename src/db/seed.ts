@@ -130,9 +130,10 @@ async function main() {
   const rawRestaurants = JSON.parse(
     fs.readFileSync(path.join(dataDir, "restaurants.json"), "utf8")
   ) as RawRestaurant[];
-  const rawDishes = JSON.parse(
+  const { share } = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "data", "prices.json"), "utf8")) as { share: number };
+  const rawDishes = (JSON.parse(
     fs.readFileSync(path.join(dataDir, "dishes.json"), "utf8")
-  ) as RawDish[];
+  ) as RawDish[]).map((d) => ({ ...d, price: Math.round(d.price * share) }));
 
   const db = getDb();
 

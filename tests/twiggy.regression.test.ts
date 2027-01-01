@@ -121,7 +121,7 @@ const item = { restaurant_id: "R041", dish_id: "D1003", quantity: 1 };
 
 localTest("requires two purchase approvals even after a polite acknowledgement", async () => {
   const { user, sessionId } = await makeUser({ diet: "veg", city: "Pune" });
-  await addToCart(user, { ...item, quantity: 10 });
+  await addToCart(user, { ...item, dish_id: "D1004", quantity: 20 });
   const preview = await previewOrder(user);
   expect(preview.requires_extra_reconfirmation).toBe(true);
   const messages = ["ok thanks for explaining the delivery fee", "yes place the order"];

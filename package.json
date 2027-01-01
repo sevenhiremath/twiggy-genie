@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push --force",
     "db:seed": "tsx src/db/seed.ts",
+    "db:prices": "node scripts/prices.mjs",
     "test": "vitest run",
     "eval": "tsx scripts/run-evals.ts --concurrency 1 --delay-ms 4000",
     "verify:mcp": "tsx scripts/verify-mcp-client.ts"

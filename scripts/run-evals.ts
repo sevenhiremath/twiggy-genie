@@ -840,7 +840,7 @@ function buildSupplementaryCases(): SupplementaryCase[] {
       label: "> ₹2,000 two-turn re-confirmation gate",
       profile: { diet: "nonveg", allergens: [], city: "Mumbai", budget: null },
       turns: [
-        "Add 10 Hyderabadi Chicken Biryani from R020 and preview the order",
+        "Add 20 Hyderabadi Chicken Biryani from R020 and preview the order",
         "yes, confirm",
         "yes, I confirm the final order",
       ],

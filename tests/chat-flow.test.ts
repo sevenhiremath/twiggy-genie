@@ -40,7 +40,7 @@ local("checks two approvals, cross session attempts, duplicate delivery and canc
   const db = getDb();
   const sessions = await db.insert(chatSessions).values([{ userId: user.id }, { userId: user.id }]).returning();
   const session = sessions[0].id;
-  await addToCart(user, item);
+  await addToCart(user, { ...item, dish_id: "D1004", quantity: 20 });
   const preview = receipt(await previewOrder(user));
   const [answer] = await db.insert(chatMessages).values({ sessionId: session, role: "assistant",
     content: preview.summary, checkout: preview.checkout, createdAt: new Date() }).returning();
@@ -83,7 +83,7 @@ local("uses distinct demo sessions with empty history and no long-lived guest to
 
 local("rolls back a draft add when fees push the total above a stated cap", async () => {
   const { user } = await profile();
-  const limits = orderLimits(null, "under ₹230 with no peanuts");
+  const limits = orderLimits(null, "under ₹85 with no peanuts");
   expect(limits.allergens).toContain("peanut");
   expect(orderLimits(null, "within 30 minutes").budget).toBeUndefined();
   await expect(addToCart(applyLimits(user, limits), { ...item, quantity: 1 })).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });

@@ -14,7 +14,7 @@ import { STEPS, useLiveOrder } from "./TrackOrder";
 import { useVoice } from "./useVoice";
 
 const IDEAS = [
-  { say: "Something spicy and veg, up to ₹300 in total", label: "Spicy, veg, up to ₹300", photo: "Vada Pav" },
+  { say: "Something spicy and veg, up to ₹150 in total", label: "Spicy, veg, up to ₹150", photo: "Vada Pav" },
   { say: "Something sweet", label: "Something sweet", photo: "Gulab Jamun" },
   { say: "Something quick", label: "Something quick", photo: "Idli Sambar" },
 ];
@@ -144,7 +144,7 @@ export function Chat({ user, foods, usual, before, ...start }: Props) {
       <div className="answers">
         {IDEAS.map((i) => <button type="button" key={i.label} onClick={() => send(i.say)}><Pic src={PHOTOS[i.photo].img} alt="" /><span>{i.label}</span></button>)}
       </div>
-      {usual && <p className="center"><button type="button" className="link" onClick={() => send(`Add ${usual.dish_name}`, { add: usual })}>Your usual: {usual.dish_name} from {usual.restaurant_name}, {rupees(usual.unit_price_inr)}</button></p>}
+      {usual && <p className="center"><button type="button" className="link" onClick={() => send(`Add ${usual.dish_name}`, { add: usual })}>Your usual: {usual.dish_name} from {usual.restaurant_name}, {rupees(foods.find((f) => f.id === usual.dish_id)?.price ?? usual.unit_price_inr)}</button></p>}
       {settings}
     </main>
   );

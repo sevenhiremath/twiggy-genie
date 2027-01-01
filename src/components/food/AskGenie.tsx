@@ -23,8 +23,8 @@ const questions = (vegOnly: boolean): Question[] => [
     { say: "Surprise me", photo: "Pani Puri", wants: { surprise: true }, done: true },
   ] } satisfies Question]),
   { q: "How much do you want to spend?", answers: [
-    { say: "Under ₹150", photo: "Vada Pav", wants: { maxToPay: 150 } },
-    { say: "Under ₹300", photo: "Rasmalai", wants: { maxToPay: 300 } },
+    { say: "Under ₹100", photo: "Vada Pav", wants: { maxToPay: 100 } },
+    { say: "Under ₹150", photo: "Rasmalai", wants: { maxToPay: 150 } },
     { say: "Doesn't matter", photo: vegOnly ? "Masala Dosa" : "Dal Makhani", wants: {} },
   ] },
 ];

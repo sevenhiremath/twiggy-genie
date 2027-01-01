@@ -94,7 +94,7 @@ export function FoodList({ foods }: { foods: Food[] }) {
         <Link ref={big} className="ai" href="/ai">Can&apos;t decide? Let AI help you</Link>
       </section>
       <div className="filters" role="group" aria-label="Filters">
-        {pick("price", "Price", [["", "Any price"], ["0-150", "Under ₹150"], ["150-300", "₹150 to ₹300"], ["300-99999", "₹300 and up"]])}
+        {pick("price", "Price", [["", "Any price"], ["0-75", "Under ₹75"], ["75-125", "₹75 to ₹125"], ["125-99999", "₹125 and up"]])}
         {pick("min", "Time", [["", "Any time"], ["30", "Within 30 min"], ["40", "Within 40 min"]])}
         {pick("stars", "Rating", [["", "Any rating"], ["4", "4.0 and up"], ["4.5", "4.5 and up"]])}
         <label className={f.veg ? "on" : ""}><input type="checkbox" name="veg" checked={f.veg} onChange={(e) => change({ veg: e.target.checked })} />Veg only</label>
