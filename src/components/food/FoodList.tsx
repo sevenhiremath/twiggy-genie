@@ -133,7 +133,7 @@ export function FoodList({ foods }: { foods: Food[] }) {
             </div>
           )}
           {reading && <p className="tip">AI is reading your search.</p>}
-          {now?.missing && !onlyPlaces && all.length > 0 && <p className="tip">No {now.missing} near you. These are close to it.</p>}
+          {now?.missing && !onlyPlaces && <p className="tip">No {now.missing} near you.{all.length > 0 && " These are close to it."}</p>}
           {close && all.length > 0 && <p className="tip">Nothing fits all of that. These come closest.</p>}
           {now?.byRules && <p className="tip">The AI isn&apos;t connected right now, so I matched your words instead.</p>}
           {onlyPlaces && !reading && all.length > 0 && <p className="tip">No dish called {typed} near you. These are from places with that name.</p>}
