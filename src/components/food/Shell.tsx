@@ -8,7 +8,7 @@ export function Shell({ children, city, signedIn, home = false, login = "/login"
       <div className="strip">
         {/* Fades in on the first screen only, so it doesn't replay on every page. */}
         <p className={home ? "late" : undefined}>
-          No AI photos here. Real people took every one.
+          Real food. Real photos.
           <Link href="/photos">See who took them</Link>
         </p>
       </div>

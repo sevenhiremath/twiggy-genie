@@ -242,8 +242,9 @@
 /* the landing page only: less empty space, so the food shows without scrolling */
 .food.home .ask{padding:12px 0 16px}
 .food.home .ask h1{font-size:clamp(28px,3.2vw,46px)}
-.food.home .find{margin-top:12px}.food.home .find input{height:56px}
-.food.home .ask .ai{margin-top:10px;padding:12px 24px}
+.food.home .find{margin-top:12px}.food.home .find input{height:48px}
+.food.home .ask :is(.find,.ai){max-width:660px}
+.food.home .ask .ai{margin-top:10px;padding:10px 24px;font-size:24px}
 .food.home .filters{padding-bottom:14px}
 @media(min-width:900px){
 /* the heading sits between the logo and the links */
@@ -252,14 +253,14 @@
 @media(max-width:760px){
 .food.home .top{padding-top:10px}
 .food.home .ask{padding:4px 0 12px}
-.food.home .find{margin-top:8px}.food.home .find input{height:50px}
-.food.home .ask .ai{margin-top:8px;padding:12px 10px;font-size:min(6.4vw,26px)}
+.food.home .find{margin-top:8px}.food.home .find input{height:46px}
+.food.home .ask .ai{margin-top:8px;padding:10px;font-size:min(5.6vw,22px)}
 .food.home .filters :is(select,button,label){height:42px}.food.home .filters select{padding:0 2px 0 8px}
 }
 @media(max-width:380px){
 .food.home .top{align-items:center}.food.home .logo{font-size:20px}.food.home .top nav{gap:4px 12px;font-size:16px}
 .food.home .strip{font-size:14px;padding:8px 10px}.food.home .find input{padding:0 16px;font-size:18px}
-.food.home .ask h1{font-size:min(7.4vw,28px)}.food.home .ask .ai{font-size:min(6vw,22px)}
+.food.home .ask h1{font-size:min(7.4vw,28px)}.food.home .ask .ai{font-size:min(5.6vw,20px)}
 .food.home .filters :is(select,button,label){font-size:13px;padding:0 3px;gap:5px;white-space:nowrap}.food.home .filters select{padding:0 2px 0 5px}
 }
 /* the group order page only */

@@ -1,20 +1,22 @@
 # Twiggy Genie
 
-Twiggy Genie is a food ordering app you talk to. Ask for "something spicy under ₹300, no peanuts" and Genie finds a dish, builds the cart and shows you the total. Nothing gets ordered until you say yes.
+Twiggy Genie is a food ordering app with real food photos and an AI you can talk to. Pick a dish yourself, or ask for "something spicy under ₹300, no peanuts" and Genie finds a dish, builds the cart and shows you the total. Nothing gets ordered until you say yes.
 
-You can use it on the web, or plug it into Claude, Cursor or any other MCP client. It's one Next.js 15 app on Vercel with a Neon Postgres database.
+You can use it on the web, or plug it into Cursor or any other MCP client. It's one Next.js 15 app on Vercel with a Neon Postgres database.
 
-| Ask, and see the full bill | Say yes, and track the order | Friends add dishes by link |
+| Find what you want | Say yes, and track the order | Friends add dishes by link |
 | --- | --- | --- |
-| <img src="docs/images/bill.png" width="380" alt="Genie finds a spicy kadai paneer under ₹300 and shows the bill, with a Place order button"> | <img src="docs/images/tracking.png" width="380" alt="The order is placed after a yes, with its live status in the chat"> | <img src="docs/images/group.png" width="190" alt="A friend's phone, showing only dishes that suit everyone"> |
+| <img src="docs/images/home.jpg" width="380" alt="The first screen: a search box, a button to let AI help, filters, and dishes with photos, prices and times"> | <img src="docs/images/tracking.jpg" width="380" alt="An order on its way, in big words, with the food and the bill"> | <img src="docs/images/group.jpg" width="190" alt="A friend's phone, adding a dish to a shared order"> |
 
-| Checked on 27 December 2026 | Result |
+The food photos are from Wikimedia Commons. Everyone who took one is credited on the [photos page](https://twiggy-genie-jet.vercel.app/photos). The restaurants, prices and ratings are sample data.
+
+| What | Result |
 | --- | --- |
-| Tasks done right | 47 of 52, including 36 of the 40 sample intents |
-| Diet, allergy or budget rules broken | 0 |
-| Automated tests | 84 pass, 8 skipped because they need a separate test database |
+| AI tasks done right, on 27 December 2026 | 47 of 52, including 36 of the 40 sample intents |
+| Diet, allergy or budget rules broken in that run | 0 |
+| Automated tests, on 1 January 2027 | 129 pass |
 
-The misses and the slow replies are in [Eval results](#eval-results).
+The AI tasks haven't been rerun since the January redesign. The misses and the slow replies are in [Eval results](#eval-results).
 
 ## Try it
 
@@ -26,10 +28,10 @@ The misses and the slow replies are in [Eval results](#eval-results).
 
 1. Open https://twiggy-genie-jet.vercel.app in an incognito window.
 2. Click **Try the demo**, or sign in with `demo@twiggy.app` / `DemoPass123!`.
-3. Type what you want, or tap a suggestion and edit it. Hit Send.
-4. Check the summary, then say yes to order.
-5. Watch the order go from `PLACED` to `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`.
-6. Want to use your own MCP client? Sign up, open `/profile` and create a token (`twg_...`).
+3. Search or filter the dishes, tap **Can't decide? Let AI help you**, or open **Chat** and type what you want.
+4. Check the bill, then order.
+5. Watch the order move until it's delivered.
+6. Want to order from your own AI app? Sign up, open your profile and tap **Make a key** (`twg_...`).
 
 ## Run it locally
 
@@ -88,7 +90,7 @@ Set `EVAL_BUILD_SHA` so you know which version you tested. The command fails if 
 - Limits you mention in chat last for that chat. Start a new one to clear them.
 - The model sees your last 24 messages at most.
 - Registered users come back to their latest chat, up to 60 messages. In the demo, a reload starts a new chat but keeps your cart, profile and orders.
-- Every demo login gets its own temporary account with an empty cart and two sample past orders, which is where "order your usual" comes from. **Reset demo** gives you a new one. Old ones are deleted after 48 hours.
+- Every demo login gets its own temporary account with an empty cart and two sample past orders, which is where "order your usual" comes from. **Start a new demo** gives you a new one. Old ones are deleted after 48 hours.
 
 If you're calling the chat API yourself, send a UUID `request_id` with each message, plus the previous assistant message's ID in `reply_to` if you have it. Use the same `request_id` when you retry. A duplicate gets HTTP 409. Without a `request_id`, there's no duplicate protection.
 
@@ -148,7 +150,7 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 }
 ```
 
-### Claude Desktop (`claude_desktop_config.json`)
+### Desktop AI apps (the app's own MCP settings file)
 
 ```json
 {
@@ -186,13 +188,13 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 - [x] **M4 Genie.** The chat agent uses the same MCP tools, connected in memory. It edits the cart, shows your active limits, and tries up to three model providers per message. The server writes the checkout summary, so those totals come from code, not the model.
 - [x] **M5 Guardrails in code.** Diet (`jain < veg < eggetarian < nonveg`), allergens, budget in whole paise, the second yes above ₹2,000, and a check that blocks delivery addresses planted in restaurant text.
 - [x] **M6 Evals.** 40 intent cases and 12 extra ones. Results are below.
-- [x] **G1 Streaming and tool trace.** Replies stream in, and you can open each tool call to see whether it was `OK` or `Guardrail Blocked`. The cart updates live.
+- [x] **G1 Streaming and tool trace.** Replies stream in. Tap **What I did** under one to see each step in plain words, and what was stopped.
 - [x] **G2 Memory.** Genie knows what you usually order and how spicy you like it. Cancelled orders don't count.
 - [x] **G3 Live tracking.** Order status streams into the chat (`/api/orders/[id]/stream`) and reconnects by itself every 45 seconds. You can cancel for the first 90 seconds.
-- [x] **Bonus 1: Hinglish.** There's a toggle for each chat, and Genie understands Hinglish food, allergy and limit words.
-- [x] **Bonus 2: Time and weather suggestions.** Based on Indian meal times and Open-Meteo, cached for 30 minutes. If the weather takes over 2 seconds, it carries on without it.
+- [x] **Bonus 1: Hinglish.** You can set the reply language for each chat, and Genie understands Hinglish food, allergy and limit words.
+- [x] **Bonus 2: Time and weather suggestions.** `GET /api/suggestions` uses Indian meal times and Open-Meteo, cached for 30 minutes. If the weather takes over 2 seconds, it carries on without it. The chat page now starts with photo ideas instead, so it doesn't show these.
 - [x] **Bonus 3: Voice.** Talk into the mic, or have replies read out in `en-IN` or `hi-IN`. It uses the browser's own speech support.
-- [x] **Bonus 4: Group orders.** Open the cart, tap **Invite friends to add dishes** and send the link. Friends don't need an account. A dish has to be safe for you and for the friend adding it, and only you can place the order.
+- [x] **Bonus 4: Group orders.** Open the cart, tap **Invite friends to add dishes** and send the link. Friends don't need an account. A dish has to be safe for you and for the friend adding it, and the bill is split by person. Only you can place the order.
 - [x] **MCP hints.** Each tool says whether it only reads or changes something, and the server sends ordering instructions when a client connects.
 
 [ARCHITECTURE.md](./ARCHITECTURE.md) has the diagrams, the data model, the checkout flow and the trade-offs.
@@ -201,7 +203,7 @@ Authorization: Bearer <YOUR_TWG_TOKEN>
 
 ## Eval results
 
-Full run on 27 December 2026: the 40 sample intents plus 12 extra multi-turn and attack cases. They ran one at a time against a local production build with Gemini 3.5 Flash Lite, and never fell back to another model.
+Full run on 27 December 2026: the 40 sample intents plus 12 extra multi-turn and attack cases. They ran one at a time against a local production build with Gemini 3.5 Flash Lite, and never fell back to another model. This was before the January 2027 redesign, and it hasn't been rerun since.
 
 | Suite | Task success | Constraint violations | Avg tool calls | p50 / p95 latency | Est. cost |
 | --- | ---: | ---: | ---: | ---: | ---: |

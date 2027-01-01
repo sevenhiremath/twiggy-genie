@@ -8,7 +8,7 @@ It's one Next.js 15 app (App Router, TypeScript) on Vercel, with Neon Postgres a
 flowchart TB
   subgraph Clients["Clients"]
     Browser["Web UI (Split-pane Chat, Cart, Live Tracker, Profile)"]
-    ExtMCP["External MCP Clients (Claude Desktop, Cursor, Inspector, Eval Harness)"]
+    ExtMCP["External MCP Clients (Desktop AI apps, Cursor, Inspector, Eval Harness)"]
   end
 
   subgraph App["Next.js 15 App Router (Node.js runtime, Vercel)"]
@@ -320,7 +320,7 @@ flowchart LR
 | Where functions run | Singapore (`sin1` in `vercel.json`), next to the Neon database | Vercel's default, Washington (`iad1`) | One cart change runs a lot of queries one after another. From Washington, live replies took 16 to 23 seconds, against 4 to 7 locally. |
 | App layout | One Next.js 15 app | A separate frontend and MCP/API backend | One address means no cross-origin cookie trouble. REST, MCP and Genie share the same schemas and code, so they can't drift apart. |
 | Database host | Neon Free (`-pooler` URL) | Supabase Free | The pool and dataset already worked with Neon. We still have to live with cold starts and connection limits. |
-| MCP transport | Stateless Streamable HTTP (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) | Sessions, or the SSE transport | It works on Vercel without sticky sessions or Redis, and MCP Inspector, Cursor and Claude Desktop can all connect. |
+| MCP transport | Stateless Streamable HTTP (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) | Sessions, or the SSE transport | It works on Vercel without sticky sessions or Redis, and MCP Inspector, Cursor and desktop AI apps can all connect. |
 | How Genie reaches MCP | `InMemoryTransport` into `createTwiggyMcpServer(authUser)` | Import the functions, or call `/mcp` over HTTP | No network trip, and Genie still goes through the same tools and errors that outside clients see. |
 | Where the rules live | TypeScript and Postgres transactions | The prompt | Outside MCP clients never see our prompt, and restaurant text can trick a model. Both routes get the same diet, allergen, budget, city, opening and confirmation checks. |
 | Order status | Worked out from timestamps, streamed over SSE | A queue, Redis or a cron job | Nothing extra to run or pay for, and the status is right whenever you ask. |
