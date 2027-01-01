@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { browse, KINDS, kindPhoto } from "@/lib/food/browse";
+import { browse, KINDS, kindPhoto, type Kind } from "@/lib/food/browse";
 import { PHOTOS } from "@/lib/food/photos";
-import { typeOf, type Food, type FoodType } from "@/lib/food/pick";
+import { typeOf, type Food } from "@/lib/food/pick";
 import { Pic } from "./Shell";
 
 const EMPTY = { price: "", min: "", stars: "", veg: false, sort: "" };
 const PAGE = 24;
+/** A search goes through everything, so its results are grouped. */
+const GROUPS = [["meal", "Meals"], ["snack", "Snacks"], ["sweet", "Something sweet"]];
 
 /** Name and price stand out. Minutes and distance sit on the photo, or under the name when there's no photo. */
 function Dish({ f }: { f: Food }) {
@@ -34,9 +36,9 @@ export function FoodList({ foods }: { foods: Food[] }) {
   const searching = q.trim() !== "";
   // The kind is in the address, so the browser's back button works.
   const asked = useSearchParams().get("kind");
-  const kind = KINDS.find((k) => k.type === asked)?.type;
-  const choose = (type?: FoodType) => {
-    window.history.pushState(null, "", type ? `/?kind=${type}` : "/");
+  const kind = KINDS.find((k) => k.id === asked);
+  const choose = (k?: Kind) => {
+    window.history.pushState(null, "", k ? `/?kind=${k.id}` : "/");
     setF(EMPTY);
     setOpen(false);
   };
@@ -51,7 +53,8 @@ export function FoodList({ foods }: { foods: Food[] }) {
   const { all, onlyPlaces } = useMemo(() => browse(foods, { ...f, q, kind }), [foods, f, q, kind]);
   const show = searching ? all.slice(0, limit) : all;
   const without = show.filter((d) => !PHOTOS[d.base]);
-  const parts = KINDS.map((k) => ({ title: k.title, list: show.filter((d) => PHOTOS[d.base] && typeOf(d) === k.type) })).filter((p) => p.list.length);
+  const pictured = show.filter((d) => PHOTOS[d.base]);
+  const parts = (searching ? GROUPS.map(([type, title]) => ({ title, list: pictured.filter((d) => typeOf(d) === type) })) : [{ title: kind?.title ?? "", list: pictured }]).filter((p) => p.list.length);
   const on = Object.values(f).filter(Boolean).length;
   const change = (next: Partial<typeof EMPTY>) => { setF({ ...f, ...next }); setLimit(PAGE); };
   const pick = (name: "price" | "min" | "stars" | "sort", label: string, options: [string, string][]) => (
@@ -59,7 +62,7 @@ export function FoodList({ foods }: { foods: Food[] }) {
       {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
     </select>
   );
-  const title = parts[0]?.title ?? (without.length ? "No real photo of these yet" : "Nothing fits that");
+  const title = (all.length > 0 && !searching && kind?.title) || (parts[0]?.title ?? (without.length ? "No real photo of these yet" : "Nothing fits that"));
 
   return (
     <>
@@ -71,13 +74,17 @@ export function FoodList({ foods }: { foods: Food[] }) {
         <Link ref={big} className="ai" href="/ai">Can&apos;t decide? Let AI help you</Link>
       </section>
       {!kind && !searching ? (
-        <section className="kinds" aria-label="Kinds of food">
-          {KINDS.map((k) => {
-            const photo = kindPhoto(foods, k.type);
-            return foods.some((d) => typeOf(d) === k.type) && (
-              <button type="button" key={k.type} onClick={() => choose(k.type)}>{photo && <Pic src={photo} alt="" />}<span>{k.title}</span></button>
-            );
-          })}
+        <section className="start" aria-label="Kinds of food">
+          {/* Only kinds this person can order something from. */}
+          <div className="kinds">
+            {KINDS.filter((k) => k.photos && foods.some(k.fits)).map((k) => {
+              const photo = kindPhoto(foods, k);
+              return <button type="button" key={k.id} onClick={() => choose(k)}>{photo && <Pic src={photo} alt="" />}<span>{k.title}</span></button>;
+            })}
+          </div>
+          <div className="quick">
+            {KINDS.filter((k) => !k.photos && foods.some(k.fits)).map((k) => <button type="button" key={k.id} onClick={() => choose(k)}>{k.title}</button>)}
+          </div>
           {!foods.length && <p className="none">No dish near you fits your profile right now.</p>}
         </section>
       ) : (
@@ -92,7 +99,7 @@ export function FoodList({ foods }: { foods: Food[] }) {
           </div>
           {open && (
             <div className="drawer" role="group" aria-label="Filters">
-              {pick("sort", "Sort", [["", "Best rated"], ["km", "Closest"], ["min", "Fastest"], ["price", "Cheapest"]])}
+              {pick("sort", "Sort", [["", kind?.sort && !searching ? "Sort by" : "Best rated"], ["km", "Closest"], ["min", "Fastest"], ["price", "Cheapest"]])}
               {pick("price", "Price", [["", "Any price"], ["0-75", "Under ₹75"], ["75-125", "₹75 to ₹125"], ["125-99999", "₹125 and up"]])}
               {pick("min", "Time", [["", "Any time"], ["30", "Within 30 min"], ["40", "Within 40 min"]])}
               {pick("stars", "Rating", [["", "Any rating"], ["4", "4.0 and up"], ["4.5", "4.5 and up"]])}

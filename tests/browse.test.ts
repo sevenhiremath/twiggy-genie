@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browse, kindPhoto, type Filters } from "@/lib/food/browse";
+import { browse, KINDS, kindPhoto, type Filters } from "@/lib/food/browse";
 import { PHOTOS } from "@/lib/food/photos";
 import type { Food } from "@/lib/food/pick";
 
@@ -15,18 +15,28 @@ const MENU = [
   food("d", "Dal Makhani", { rating: 4.1, km: 1, place: "Near Place" }),
   food("e", "Gulab Jamun", { serves: "Desserts" }),
 ];
-const NONE: Filters = { q: "", kind: "meal", price: "", min: "", stars: "", veg: false, sort: "" };
+const kind = (id: string) => KINDS.find((k) => k.id === id)!;
+const NONE: Filters = { q: "", kind: kind("meal"), price: "", min: "", stars: "", veg: false, sort: "" };
 const ids = (f: Partial<Filters>) => browse(MENU, { ...NONE, ...f }).all.map((d) => d.id);
 
 describe("the landing page list", () => {
   it("shows one kind, and each dish once from its best rated place", () => {
     expect(ids({})).toEqual(["a", "b"]);
-    expect(ids({ kind: "snack" })).toEqual(["c"]);
-    expect(ids({ kind: "sweet" })).toEqual(["e"]);
+    expect(ids({ kind: kind("snack") })).toEqual(["c"]);
+    expect(ids({ kind: kind("sweet") })).toEqual(["e"]);
   });
 
   it("picks the closest place for each dish when sorted by distance", () => {
     expect(ids({ sort: "km" })).toEqual(["d", "a"]);
+  });
+
+  it("keeps what each quick pick promises", () => {
+    expect(ids({ kind: kind("cheap") })).toEqual(["c"]);
+    expect(ids({ kind: kind("near") })).toEqual(["d", "e", "c", "a"]);
+    expect(ids({ kind: kind("near"), sort: "price" })[0]).toBe("c");
+    expect(browse([food("slow", "Idli Sambar", { minutes: 31 }), food("fast", "Masala Dosa", { minutes: 30 })], { ...NONE, kind: kind("quick") }).all.map((d) => d.id)).toEqual(["fast"]);
+    expect(ids({ kind: kind("chinese") })).toEqual([]);
+    expect(ids({ kind: kind("all") })).toHaveLength(4);
   });
 
   it("searches every kind and every place, then falls back to restaurant names", () => {
@@ -42,8 +52,8 @@ describe("the landing page list", () => {
   });
 
   it("only shows a photo of food this person can order", () => {
-    expect(kindPhoto(MENU, "meal")).toBe(PHOTOS["Butter Chicken"].img);
-    expect(kindPhoto(MENU.slice(1), "meal")).toBe(PHOTOS["Dal Makhani"].img);
-    expect(kindPhoto([], "meal")).toBeUndefined();
+    expect(kindPhoto(MENU, kind("meal"))).toBe(PHOTOS["Butter Chicken"].img);
+    expect(kindPhoto(MENU.slice(1), kind("meal"))).toBe(PHOTOS["Dal Makhani"].img);
+    expect(kindPhoto([], kind("meal"))).toBeUndefined();
   });
 });
