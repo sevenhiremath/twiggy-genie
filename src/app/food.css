@@ -230,6 +230,7 @@
 .food .say:has(.speak):has(input:placeholder-shown) .send,.food .say:not(:has(input:placeholder-shown)) .speak{display:none}
 }
 /* the landing page only: less empty space, so the food shows without scrolling */
+.food.home .top{position:relative;z-index:1}
 .food.home .ask{padding:12px 0 16px}
 .food.home .ask h1{font-size:clamp(28px,3.2vw,46px)}
 .food.home .find{margin-top:12px}.food.home .find input{height:48px}
