@@ -8,6 +8,7 @@ import { Shell } from "@/components/food/Shell";
 import type { InitialChatMessage, LanguageMode } from "@/components/types";
 import { loginFor } from "@/lib/auth/next";
 import { getCookieAuthUser, serializeUser } from "@/lib/auth/session";
+import { viewCart } from "@/lib/commerce/cart";
 import { getUserPreferenceMemory } from "@/lib/commerce/memory";
 import { listFood } from "@/lib/food/list";
 import type { ToolTraceEntry } from "@/lib/agent/turn";
@@ -20,9 +21,10 @@ export default async function ChatPage() {
 
   if (!user) redirect(loginFor("/chat"));
 
-  const [foods, memory, recentSessions] = await Promise.all([
+  const [foods, memory, initialCart, recentSessions] = await Promise.all([
     listFood(user),
     getUserPreferenceMemory(user.id),
+    viewCart(user),
     user.isEval ? [] : withDbReadRetry(() =>
       getDb()
         .select()
@@ -72,6 +74,7 @@ export default async function ChatPage() {
         user={serializeUser(user)}
         foods={foods}
         usual={memory.usual}
+        initialCart={initialCart}
         sessionId={latestSession?.id ?? null}
         language={initialLanguageMode}
         limits={latestSession?.orderLimits ?? null}

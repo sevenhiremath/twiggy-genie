@@ -6,7 +6,7 @@ You can use it on the web, or plug it into Cursor or any other MCP client. It's 
 
 | Find what you want | Say yes, and track the order | Friends add dishes by link |
 | --- | --- | --- |
-| <img src="docs/images/home.jpg" width="380" alt="The first screen: a search box, a button to let AI help, and photos for Meals, Snacks, South Indian and Something sweet, and quick picks such as Under ₹75 and Closest"> | <img src="docs/images/tracking.jpg" width="380" alt="An order on its way, in big words, with the food and the bill"> | <img src="docs/images/group.jpg" width="190" alt="A friend's phone, adding a dish to a shared order"> |
+| <img src="docs/images/home.jpg" width="380" alt="The first screen: What do you wanna eat?, Try the free demo, Log in, a search box, Browse food, and quick questions"> | <img src="docs/images/tracking.jpg" width="380" alt="An order on its way, in big words, with the food and the bill"> | <img src="docs/images/group.jpg" width="190" alt="A friend's phone, adding a dish to a shared order"> |
 
 The food photos are from Wikimedia Commons. Everyone who took one is credited on the [photos page](https://twiggy-genie-jet.vercel.app/photos). The restaurants, prices and ratings are sample data.
 
@@ -14,7 +14,7 @@ The food photos are from Wikimedia Commons. Everyone who took one is credited on
 | --- | --- |
 | AI tasks done right, on 27 December 2026 | 47 of 52, including 36 of the 40 sample intents |
 | Diet, allergy or budget rules broken in that run | 0 |
-| Automated tests, on 1 January 2027 | 145 pass |
+| Automated tests, on 2 January 2027 | 147 pass |
 
 The AI tasks haven't been rerun since the January redesign. The misses and the slow replies are in [Eval results](#eval-results).
 
@@ -27,8 +27,8 @@ The AI tasks haven't been rerun since the January redesign. The misses and the s
 ### Two minute tour
 
 1. Open https://twiggy-genie-jet.vercel.app in an incognito window.
-2. Click **Try the demo**, or sign in with `demo@twiggy.app` / `DemoPass123!`.
-3. Pick a photo such as Meals or South Indian, or a quick pick such as Under ₹75, search for a dish, tap **Can't decide? Let AI help you**, or open **Chat** and type what you want.
+2. Click **Try the free demo** (opens **Chat** right away), or sign in with `demo@twiggy.app` / `DemoPass123!`.
+3. Type what you want in the search box and press **Search**, open **Browse food**, answer a few quick questions, or chat with Genie while watching the live cart and tool steps update.
 4. Check the bill, then order.
 5. Watch the order move until it's delivered.
 6. Want to order from your own AI app? Sign up, open your profile and tap **Make a key** (`twg_...`).

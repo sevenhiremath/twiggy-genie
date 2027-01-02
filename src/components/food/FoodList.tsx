@@ -119,7 +119,7 @@ export function FoodList({ foods, signedIn }: { foods: Food[]; signedIn: boolean
     return (
       <>
         <main className="open-home">
-          <h1>What do you want to eat?</h1>
+          <h1>What do you wanna eat?</h1>
           {!signedIn && (
             <>
               <div className="open-actions">
@@ -159,7 +159,7 @@ export function FoodList({ foods, signedIn }: { foods: Food[]; signedIn: boolean
   return (
     <>
       <section className="ask">
-        <h1>What do you want to eat?</h1>
+        <h1>What do you wanna eat?</h1>
         <form className="find" onSubmit={submitSearch}>
           <input
             type="search"

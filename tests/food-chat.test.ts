@@ -15,7 +15,7 @@ import { createEvalUserAndToken, validateEvalTokenBody } from "@/lib/auth/eval-t
 import { getUserByBearerToken, type AuthUser } from "@/lib/auth/session";
 import { viewCart } from "@/lib/commerce/cart";
 import { listOrders } from "@/lib/commerce/orders";
-import { beforeBill, dishesIn, limitWords, whatIDid } from "@/lib/food/chat";
+import { beforeBill, cartChanged, dishesIn, limitWords, whatIDid } from "@/lib/food/chat";
 import { listFood } from "@/lib/food/list";
 import type { Food } from "@/lib/food/pick";
 
@@ -65,6 +65,10 @@ it("says what it did, and says when it was stopped", () => {
   const step = (tool_name: string, more = {}) => ({ id: "x", tool_name, args: {}, duration_ms: 1, ok: true, blocked: false, ...more }) as ToolTraceEntry;
   expect(whatIDid([step("search_restaurants", { dish_ids: ["1", "2"] }), step("add_to_cart", { ok: false, error_code: "BUDGET_EXCEEDED" })]))
     .toEqual(["Searched places near you and found 2 dishes", "Stopped: over your budget"]);
+  expect(cartChanged(step("add_to_cart"))).toBe(true);
+  expect(cartChanged(step("place_order"))).toBe(true);
+  expect(cartChanged(step("add_to_cart", { ok: false }))).toBe(false);
+  expect(cartChanged(step("search_restaurants"))).toBe(false);
 });
 
 it("drops the text copy of the bill but keeps the AI's own words", () => {

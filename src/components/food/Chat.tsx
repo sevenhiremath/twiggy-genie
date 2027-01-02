@@ -2,10 +2,10 @@
 
 import { useChat } from "ai/react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { InitialChatMessage, LanguageMode, PreferenceMemory, SerializedUserProfile, ToolTraceEntry, TrackOrderData } from "@/components/types";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { InitialChatMessage, LanguageMode, PreferenceMemory, SerializedUserProfile, ToolTraceEntry, TrackOrderData, ViewCartData } from "@/components/types";
 import type { CheckoutPrompt, OrderLimits } from "@/db/schema";
-import { beforeBill, dishesIn, limitWords, whatIDid } from "@/lib/food/chat";
+import { beforeBill, cartChanged, dishesIn, limitWords, whatIDid } from "@/lib/food/chat";
 import { PHOTOS } from "@/lib/food/photos";
 import { rupees, type Food } from "@/lib/food/pick";
 import { logOut, newDemo } from "./account";
@@ -27,16 +27,20 @@ interface Props {
   user: SerializedUserProfile;
   foods: Food[];
   usual: PreferenceMemory["usual"];
+  initialCart: ViewCartData;
   sessionId: string | null;
   language: LanguageMode;
   limits: OrderLimits | null;
   before: InitialChatMessage[];
 }
 
-export function Chat({ user, foods, usual, before, ...start }: Props) {
+export function Chat({ user, foods, usual, initialCart, before, ...start }: Props) {
   const [session, setSession] = useState(start.sessionId);
   const [language, setLanguage] = useState(start.language);
   const [limits, setLimits] = useState(start.limits);
+  const [cart, setCart] = useState<ViewCartData>(initialCart);
+  const [cartBusy, setCartBusy] = useState(false);
+  const [cartError, setCartError] = useState("");
   const [extras, setExtras] = useState<Record<string, Extra>>(() =>
     Object.fromEntries(before.flatMap((m, i) => m.role === "assistant" ? [[before[i - 1]?.id ?? "start", { traces: m.tool_calls, checkout: m.checkout }]] : [])));
   const [note, setNote] = useState("");
@@ -59,21 +63,73 @@ export function Chat({ user, foods, usual, before, ...start }: Props) {
   });
   const voice = useVoice(language, (heard) => { setInput(heard); field.current?.focus(); });
 
+  const refreshCart = useCallback(async () => {
+    try {
+      const res = await fetch("/api/cart", { cache: "no-store" });
+      if (!res.ok) return;
+      const body = await res.json();
+      if (body?.ok && body.data) setCart(body.data as ViewCartData);
+    } catch {
+      // Keep showing the last cart if a background refresh fails.
+    }
+  }, []);
+
+  const setCartQty = async (dishId: string, nextQty: number) => {
+    setCartBusy(true);
+    setCartError("");
+    try {
+      const url = `/api/cart/items/${encodeURIComponent(dishId)}`;
+      const res = await fetch(url, nextQty <= 0
+        ? { method: "DELETE", cache: "no-store" }
+        : { method: "PATCH", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ quantity: nextQty }) });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.ok) {
+        setCartError(body?.error?.message ?? "Couldn't update your cart right now.");
+      } else {
+        setCart(body.data as ViewCartData);
+      }
+    } catch {
+      setCartError("Can't reach the server. Check your cart and try again.");
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onFocus = () => void refreshCart();
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshCart(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshCart]);
+
   // The server sends what it did, the bill and the limits next to the words.
   useEffect(() => {
+    let shouldReloadCart = false;
     for (const item of (data ?? []).slice(read.current) as unknown as Array<Record<string, unknown> & { type: string }>) {
       const id = turn.current;
       const update = (change: (old: Extra) => Extra) => setExtras((all) => ({ ...all, [id]: change(all[id] ?? { traces: [] }) }));
       if (item.type === "session") setSession(item.session_id as string);
-      if (item.type === "tool_trace") update((old) => ({ ...old, traces: [...old.traces, item.trace as ToolTraceEntry] }));
-      if (item.type === "checkout" || item.type === "meta") update((old) => ({ ...old, checkout: item.checkout as CheckoutPrompt | null }));
+      if (item.type === "tool_trace") {
+        const trace = item.trace as ToolTraceEntry;
+        update((old) => ({ ...old, traces: [...old.traces, trace] }));
+        if (cartChanged(trace)) shouldReloadCart = true;
+      }
+      if (item.type === "checkout" || item.type === "meta") {
+        update((old) => ({ ...old, checkout: item.checkout as CheckoutPrompt | null }));
+        shouldReloadCart = true;
+      }
       if (item.type === "meta") {
         replyTo.current = item.answer_id as string;
         setLimits(item.order_limits as OrderLimits | null);
       }
     }
     read.current = data?.length ?? 0;
-  }, [data]);
+    if (shouldReloadCart) void refreshCart();
+  }, [data, refreshCart]);
 
   // Keep what you just said at the top, with the answer under it.
   useEffect(() => {
@@ -115,6 +171,7 @@ export function Chat({ user, foods, usual, before, ...start }: Props) {
   const lastUser = messages.findLastIndex((m) => m.role === "user");
   const rules = limitWords(user, limits);
   const waiting = isLoading && !messages.at(-1)?.content.trim() || isLoading && messages.at(-1)?.role === "user";
+  const waitingDid = waiting && lastUser >= 0 ? whatIDid(extras[messages[lastUser].id]?.traces ?? []) : [];
 
   const box = (
     <form className="say" onSubmit={(e: FormEvent) => { e.preventDefault(); send(input); }}>
@@ -150,24 +207,38 @@ export function Chat({ user, foods, usual, before, ...start }: Props) {
   );
 
   return (
-    <main className={food.length ? "main chatting split" : "main chatting"}>
+    <main className="main chatting split">
       <h1 className="sr-only">Chat</h1>
       <div className="side">
         <div className="talk" role="log">
           {talk.map(({ m, extra, orderId, dishes }, i) => {
             if (m.role === "user") return <div key={m.id} className="you" ref={i === lastUser ? lastSaid : undefined}><p><span className="sr-only">You: </span>{m.content}</p></div>;
             if (!m.content.trim() && !extra?.checkout) return null;
+            const working = i === messages.length - 1 && isLoading;
             const last = i === messages.length - 1 && !isLoading;
-            return <Answer key={m.id} text={m.content} extra={extra!} orderId={orderId} dishes={dishes} foods={foods} last={last} busy={isLoading} add={add} send={send} />;
+            return <Answer key={m.id} text={m.content} extra={extra!} orderId={orderId} dishes={dishes} foods={foods} last={last} working={working} busy={isLoading} add={add} send={send} />;
           })}
-          {waiting && <div className="genie"><p className="big">Looking at the menu</p></div>}
+          {waiting && (
+            <div className="genie">
+              <p className="big">Looking at the menu</p>
+              {waitingDid.length > 0 && (
+                <details open>
+                  <summary>Working on it</summary>
+                  <ul>{waitingDid.map((d) => <li key={d}>{d}</li>)}</ul>
+                </details>
+              )}
+            </div>
+          )}
           {error && !isLoading && <p className="lead" role="alert"><b>{problem(error)}</b></p>}
           {note && <p className="lead" role="alert"><b>{note}</b></p>}
         </div>
         {box}
         {settings}
       </div>
-      {food.length > 0 && <aside aria-label="Food"><Dishes list={food} busy={isLoading} add={add} /></aside>}
+      <aside aria-label="Cart and food">
+        <LiveCart cart={cart} bare={!food.length} busy={cartBusy} error={cartError} onQty={setCartQty} />
+        {food.length > 0 && <Dishes list={food} busy={isLoading} add={add} />}
+      </aside>
     </main>
   );
 }
@@ -177,8 +248,8 @@ function problem(error: Error): string {
   return /fetch|network/i.test(error.message) ? "Can't reach the server. Check your cart and orders before you try again." : error.message;
 }
 
-function Answer({ text, extra, orderId, dishes, foods, last, busy, add, send }: {
-  text: string; extra: Extra; orderId?: string; dishes: Food[]; foods: Food[]; last: boolean; busy: boolean;
+function Answer({ text, extra, orderId, dishes, foods, last, working, busy, add, send }: {
+  text: string; extra: Extra; orderId?: string; dishes: Food[]; foods: Food[]; last: boolean; working: boolean; busy: boolean;
   add: (f: Food, replace?: boolean) => void; send: (text: string) => void;
 }) {
   const { traces, checkout } = extra;
@@ -191,7 +262,12 @@ function Answer({ text, extra, orderId, dishes, foods, last, busy, add, send }: 
   return (
     <div className="genie">
       <p className={words.length <= 170 && !words.includes("\n") ? "big" : "long"}><span className="sr-only">Genie: </span>{bold(words)}</p>
-      {did.length > 0 && <details><summary>What I did</summary><ul>{did.map((d) => <li key={d}>{d}</li>)}</ul></details>}
+      {did.length > 0 && (
+        <details key={working ? "working" : "done"} open={working}>
+          <summary>{working ? "Working on it" : "What I did"}</summary>
+          <ul>{did.map((d) => <li key={d}>{d}</li>)}</ul>
+        </details>
+      )}
       {dishes.length > 0 && <Dishes list={dishes} busy={busy} add={add} />}
       {bill && (
         <div className="bill" role="group" aria-label="Bill">
@@ -213,9 +289,48 @@ function Answer({ text, extra, orderId, dishes, foods, last, busy, add, send }: 
 const bold = (text: string): ReactNode[] =>
   text.split(/\*\*([^*\n]+)\*\*/g).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
 
+function LiveCart({ cart, bare, busy, error, onQty }: {
+  cart: ViewCartData; bare: boolean; busy: boolean; error: string;
+  onQty: (dishId: string, nextQty: number) => void;
+}) {
+  return (
+    <div className={bare ? "chat-cart-wrap bare" : "chat-cart-wrap"} role="region" aria-label="Your cart">
+      <div className="cart-head">
+        <h2>Your cart</h2>
+        <Link className="link" href="/cart">Go to cart</Link>
+      </div>
+      {cart.empty || !cart.items.length ? (
+        <p className="cart-empty">Your cart is empty.</p>
+      ) : (
+        <>
+          {cart.items.map((item) => (
+            <div key={item.dish_id} className="cart-item">
+              <span>{item.name}</span>
+              <div className="cart-item-right">
+                <div className="count" role="group" aria-label={`How many ${item.name}`}>
+                  <button type="button" disabled={busy} onClick={() => onQty(item.dish_id, item.quantity - 1)} aria-label={`One less ${item.name}`}>&minus;</button>
+                  <b aria-live="polite">{item.quantity}</b>
+                  <button type="button" disabled={busy || item.quantity >= 20} onClick={() => onQty(item.dish_id, item.quantity + 1)} aria-label={`One more ${item.name}`}>+</button>
+                </div>
+                <span>{rupees(item.line_total_inr)}</span>
+              </div>
+            </div>
+          ))}
+          <div className="bill" role="group" aria-label="Bill">
+            <p><span>Delivery</span><span>{rupees(cart.pricing.delivery_fee_inr)}</span></p>
+            <p><span>GST, 5%</span><span>{rupees(cart.pricing.taxes_inr)}</span></p>
+            <p className="sum"><span>To pay</span><span>{rupees(cart.pricing.grand_total_inr)}</span></p>
+          </div>
+        </>
+      )}
+      {error && <p className="cart-empty" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function Dishes({ list, busy, add }: { list: Food[]; busy: boolean; add: (f: Food) => void }) {
   return (
-    <div className={`dishes n${list.length}`}>
+    <div className={list.length > 3 ? `dishes many n${list.length}` : `dishes n${list.length}`}>
       {list.map((f) => {
         const photo = PHOTOS[f.base];
         return (

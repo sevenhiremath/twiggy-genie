@@ -41,5 +41,5 @@ export function Shell({ children, city, signedIn, home = false, login = "/login"
 /** Wikimedia photos already come resized, so they skip Next's image server. */
 export function Pic({ src, alt }: { src: string; alt: string }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} />;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" />;
 }

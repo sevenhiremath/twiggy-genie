@@ -145,6 +145,16 @@
 .food .dishes.n1 article{max-width:600px}
 .food .dishes img{display:block;width:100%;aspect-ratio:var(--s);object-fit:cover;border-radius:20px}
 .food .dishes .btn{min-height:54px;padding:8px 28px;font-size:19px;margin-top:12px}
+/* live cart in chat */
+.food .chat-cart-wrap{border-bottom:2px solid #ffffff40;padding-bottom:20px;margin-bottom:24px}
+.food .chat-cart-wrap .cart-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:8px}
+.food .chat-cart-wrap .cart-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0}
+.food .chat-cart-wrap .cart-item-right{display:flex;align-items:center;gap:12px;flex:none}
+.food .chat-cart-wrap .count{margin:0}
+.food .chat-cart-wrap .count button{width:30px;height:28px;font-size:20px}
+.food .chat-cart-wrap .count b{min-width:22px;font-size:17px}
+.food .chat-cart-wrap .cart-empty{opacity:.86;padding:4px 0}
+.food .chat-cart-wrap.bare{border-bottom:0;padding-bottom:0;margin-bottom:0}
 /* logging in */
 .food .enter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px;align-items:center}
 .food .enter h1{font-size:clamp(38px,4.6vw,66px);outline:none}
@@ -203,6 +213,11 @@
 .food aside .dishes:not(.n1) article:has(img){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:center}
 .food aside .n3{gap:14px}
 .food aside .n3 article:has(img){grid-template-columns:minmax(0,.85fr) minmax(0,1fr)!important}
+.food:has(.chatting){padding-bottom:24px}
+.food .chatting aside{display:flex;flex-direction:column;top:84px;max-height:calc(100dvh - 110px);overflow-y:auto;padding-right:6px;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
+.food .chatting aside .chat-cart-wrap{flex:none}
+.food .chatting aside .dishes.many{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;flex:1 1 auto;min-height:220px;overflow-y:auto;padding-right:6px;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
+.food .chatting aside .dishes.many article:has(img){grid-template-columns:minmax(0,.85fr) minmax(0,1fr)!important}
 }
 @media(max-width:860px){
 .food aside{display:none}

@@ -72,3 +72,10 @@ export function beforeBill(text: string, bill: Bill): string {
   const at = text.lastIndexOf(`${bill.place}\n`);
   return (at < 0 ? text : text.slice(0, at)).trim();
 }
+
+const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart", "place_order"]);
+
+/** Whether a tool call changed the cart, so the live cart panel should reload. */
+export function cartChanged(trace: ToolTraceEntry): boolean {
+  return trace.ok && CART_TOOLS.has(trace.tool_name);
+}
