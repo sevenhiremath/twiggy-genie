@@ -233,9 +233,25 @@
 .food.home .top{position:relative;z-index:1}
 .food.home .ask{padding:12px 0 16px}
 .food.home .ask h1{font-size:clamp(28px,3.2vw,46px)}
-.food.home .find{margin-top:12px}.food.home .find input{height:48px}
+.food.home .find{margin-top:12px;gap:10px}.food.home .find input{height:52px;border-radius:999px;padding:0 22px;font-size:18px}
+.food.home .find .find-go{min-height:52px;padding:8px 26px;font-size:19px;flex:none}
 .food.home .ask :is(.find,.ai){max-width:660px}
 .food.home .ask .ai{margin-top:10px;padding:10px 24px;font-size:24px}
+.food.home .browse-back{margin-top:6px}.food.home .browse-back a{color:var(--quiet);font-weight:650;text-decoration:underline;text-underline-offset:5px}
+.food.home:has(.open-home){display:flex;flex-direction:column;padding-bottom:0}
+.food.home:has(.open-home) .wrap{flex:1;display:flex;flex-direction:column;width:100%}
+.food.home .open-home{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:clamp(12px,2.2vh,22px);max-width:640px;width:100%;margin:auto;padding:12px 0}
+.food.home .open-home h1{font-size:clamp(30px,4.6vw,58px);line-height:1.05}
+.food.home .open-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px}
+.food.home .open-actions .btn{min-height:54px;padding:8px 30px;font-size:19px}
+.food.home .open-err{font-weight:700;color:var(--price)}
+.food.home .open-or{display:flex;align-items:center;gap:12px;width:min(100%,420px);color:var(--quiet);font-size:14px;font-weight:650}
+.food.home .open-or::before,.food.home .open-or::after{content:"";flex:1;height:1px;background:#b3c5f559}
+.food.home .open-home .find{margin-top:0;width:min(100%,580px)}
+.food.home .open-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;font-size:16px;color:var(--quiet)}
+.food.home .open-links a{color:#fff;font-weight:650;text-decoration:underline;text-underline-offset:4px}
+.food.home .open-links a:hover{color:var(--price)}
+.food.home:has(.open-home) .foot{padding:10px 0 14px;font-size:13.5px}
 /* names are white, prices peach, small details soft blue */
 .food.home{--price:#ffb185;--quiet:#b3c5f5}
 .food.home :is(.top nav span,.foot){color:var(--quiet)}.food.home .foot{text-align:center}
@@ -278,7 +294,8 @@
 @media(max-width:760px){
 .food.home .top{padding-top:10px;gap:10px}.food.home .top nav{gap:12px;font-size:16px}.food.home .logo{font-size:23px}
 .food.home .ask{padding:4px 0 12px}
-.food.home .find{margin-top:8px}.food.home .find input{height:46px}
+.food.home .find{margin-top:8px;gap:8px}.food.home .find input{height:46px;font-size:16px;padding:0 16px}.food.home .find .find-go{min-height:46px;padding:6px 18px;font-size:17px}
+.food.home .open-home{gap:12px;padding:6px 0}.food.home .open-actions .btn{min-height:48px;padding:6px 22px;font-size:17px}
 .food.home .ask .ai{margin-top:8px;padding:10px;font-size:min(5.6vw,22px)}
 .food.home h2{font-size:26px}.food.home .headline{padding-bottom:8px}.food.home .drawer>*{flex:1 1 40%}.food.home .drawer select{min-width:0}
 .food.home .trio{grid-template-columns:minmax(0,1fr);gap:28px}.food.home .part~.part{margin-top:44px}

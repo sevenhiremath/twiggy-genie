@@ -10,7 +10,7 @@ export default async function HomePage() {
   const eater = user ?? GUEST;
   return (
     <Shell home city={eater.city} signedIn={!!user}>
-      <FoodList foods={await listFood(eater)} />
+      <FoodList foods={await listFood(eater)} signedIn={!!user} />
     </Shell>
   );
 }

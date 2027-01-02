@@ -61,6 +61,15 @@ describe("a search the AI has read", () => {
     expect(ids("something spicy under 60", heard)).toEqual(["f"]);
     expect(hearByRules("asdf qwer", MENU).dishes).toEqual([]);
   });
+
+  it("lists every dish for menu, list foods, or everything even when AI is off", () => {
+    const menuHeard = hearByRules("menu", MENU);
+    expect(menuHeard.dishes).toEqual(["Butter Chicken", "Dal Makhani", "Idli Sambar", "Lemon Rice", "Pani Puri"]);
+    expect(hearByRules("list foods", MENU).dishes).toEqual(menuHeard.dishes);
+    expect(hearByRules("everything", MENU).dishes).toEqual(menuHeard.dishes);
+    const vegList = hearByRules("list veg foods", MENU);
+    expect(ids("list veg foods", withLimits("list veg foods", vegList))).toEqual(["b", "c", "e", "f"]);
+  });
 });
 
 describe("asking the AI", () => {
@@ -72,6 +81,7 @@ describe("asking the AI", () => {
     expect(await searchAi("biryani", MENU)).toEqual({ dishes: ["Lemon Rice"], wants: {}, missing: "biryani", sort: undefined });
     expect(ai.generateObject.mock.calls[0][0].system).toContain("South Indian: Idli Sambar, Lemon Rice");
     expect(ai.generateObject.mock.calls[0][0].system).toContain("Spicy: Pani Puri\n");
+    expect(ai.generateObject.mock.calls[0][0].system).toContain("menu, a list, or everything");
   });
 
   it("tries the next AI, then gives up without an error", async () => {

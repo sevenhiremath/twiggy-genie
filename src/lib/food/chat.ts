@@ -4,7 +4,7 @@ import { stricterDiet } from "@/lib/guardrails/diet";
 import { rupees, type Food } from "./pick";
 
 /** The dishes a reply names. Only dishes the menu search really returned can show, newest first in `ids`. */
-export function dishesIn(text: string, ids: string[], foods: Food[], most = 3): Food[] {
+export function dishesIn(text: string, ids: string[], foods: Food[], most = 12): Food[] {
   const byId = new Map(foods.map((f) => [f.id, f]));
   const seen = [...new Set(ids)].flatMap((id) => byId.get(id) ?? []);
   let rest = text.toLowerCase();

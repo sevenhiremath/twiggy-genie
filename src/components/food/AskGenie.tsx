@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { PHOTOS } from "@/lib/food/photos";
 import type { Food, Wants } from "@/lib/food/pick";
@@ -30,6 +31,7 @@ const questions = (vegOnly: boolean): Question[] => [
 ];
 
 export function AskGenie({ vegOnly }: { vegOnly: boolean }) {
+  const router = useRouter();
   const ask = questions(vegOnly);
   const [history, setHistory] = useState<Wants[]>([{}]); // what we know after each question
   const [pick, setPick] = useState<{ food: Food; message: string; wants: Wants; byRules: boolean } | null>(null);
@@ -71,7 +73,11 @@ export function AskGenie({ vegOnly }: { vegOnly: boolean }) {
     setHistory([...history, wants]);
   };
   const again = () => { setHistory([{}]); setPick(null); setSeen([]); setNote(""); setText(""); };
-  const say = (e: FormEvent) => { e.preventDefault(); if (text.trim()) void find(pick?.wants ?? known, text.trim(), []); };
+  const say = (e: FormEvent) => {
+    e.preventDefault();
+    const typed = text.trim();
+    if (typed) router.push(`/?q=${encodeURIComponent(typed)}`);
+  };
 
   return (
     <main className={busy ? "main busy" : "main"} aria-busy={busy}>

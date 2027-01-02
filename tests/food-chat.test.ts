@@ -36,6 +36,13 @@ describe("photos in the chat", () => {
     expect(ids("Bhel Puri from Chaat Hub", ["1"])).toEqual([]);
     expect(ids("Bhel Puri", ["99"])).toEqual([]);
   });
+  it("shows up to 12 dishes when a reply lists more than 3", () => {
+    const many = Array.from({ length: 15 }, (_, i) => food(`d${i + 1}`, `Dish ${i + 1}`, "Place"));
+    const reply = many.map((f) => f.name).join(", ");
+    const shown = dishesIn(reply, many.map((f) => f.id), many);
+    expect(shown).toHaveLength(12);
+    expect(shown.map((f) => f.id)).toEqual(many.slice(0, 12).map((f) => f.id));
+  });
 });
 
 describe("limits", () => {

@@ -19,9 +19,14 @@ export function withLimits(text: string, heard: Heard): Heard {
   return { ...heard, wants: merge(heard.wants, limitsIn(text)) };
 }
 
+const ALL_FOODS = /\b(menu|list|everything|all\s+foods?|all\s+dishes?)\b/i;
+
 /** Reads a search with plain rules. Used when the AI doesn't answer. */
 export function hearByRules(text: string, foods: Food[]): Heard {
   const wants = understand(text, foods);
+  if (ALL_FOODS.test(text) && (!wants.words || ALL_FOODS.test(wants.words))) {
+    return { dishes: [...new Set(foods.map((f) => f.base))], wants: { ...wants, words: undefined }, byRules: true };
+  }
   const fits = saysNothing(wants) ? [] : (wants.words ? search(foods, wants.words) : foods).filter((f) => !wants.type || typeOf(f) === wants.type);
   return { dishes: [...new Set(fits.map((f) => f.base))], wants, byRules: true };
 }

@@ -179,7 +179,7 @@ export function understand(text: string, foods: Food[]): Wants {
   // Skip words that came after "no" or "without", then keep the ones that name real food.
   const asked = t.replace(/\b(no|not|without|avoid|allergic to|bina)\s+\w+/g, " ").match(/[a-z]{4,}/g) ?? [];
   const menu = new Set(foods.flatMap((f) => `${f.base} ${f.serves}`.toLowerCase().match(/[a-z]{4,}/g) ?? []));
-  const named = asked.filter((w) => !["food", "street", "sweet", "healthy"].includes(w) && (menu.has(w) || menu.has(w.replace(/s$/, ""))));
+  const named = asked.filter((w) => !["food", "foods", "street", "sweet", "healthy"].includes(w) && (menu.has(w) || menu.has(w.replace(/s$/, ""))));
   if (named.length) wants.words = [...new Set(named)].join(" ");
   else if (saysNothing(wants)) {
     // Maybe a dish we don't have, like biryani in a city without any. Keep it, so we can say so.
